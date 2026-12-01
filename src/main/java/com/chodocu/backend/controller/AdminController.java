@@ -7,6 +7,8 @@ import com.chodocu.backend.dto.admin.*;
 import com.chodocu.backend.dto.auth.UserSummaryDto;
 import com.chodocu.backend.dto.order.OrderResponse;
 import com.chodocu.backend.dto.product.ProductResponse;
+import com.chodocu.backend.dto.wallet.DepositResponse;
+import com.chodocu.backend.enums.DepositStatus;
 import com.chodocu.backend.enums.OrderStatus;
 import com.chodocu.backend.enums.ProductStatus;
 import com.chodocu.backend.enums.Role;
@@ -39,6 +41,7 @@ public class AdminController {
     private final PlatformSettingService platformSettingService;
     private final ReportService reportService;
     private final OrderService orderService;
+    private final WalletService walletService;
 
     @GetMapping("/stats")
     public ResponseEntity<ApiResponse<DashboardStatsResponse>> getStats(
@@ -285,6 +288,43 @@ public class AdminController {
     ) {
         return ResponseEntity.ok(ApiResponse.ok("Đã cập nhật cài đặt!",
                 platformSettingService.updateSetting(key, body.get("value"), currentUser.getEmail())));
+    }
+
+    // --- Duyệt nạp tiền ví VietQR (chỉ ADMIN) ---
+
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/deposits")
+    public ResponseEntity<ApiResponse<PageResponse<DepositResponse>>> getDeposits(
+            @RequestParam(required = false) DepositStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "15") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Danh sách yêu cầu nạp tiền VietQR",
+                walletService.getAdminDeposits(status, page, size)));
+    }
+
+    @PreAuthorize(ADMIN_ONLY)
+    @PutMapping("/deposits/{id}/approve")
+    public ResponseEntity<ApiResponse<DepositResponse>> approveDeposit(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body,
+            @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        String note = body != null ? body.get("note") : null;
+        return ResponseEntity.ok(ApiResponse.ok("Đã duyệt nạp tiền và cộng số dư vào ví!",
+                walletService.approveDeposit(id, note, currentUser.getEmail())));
+    }
+
+    @PreAuthorize(ADMIN_ONLY)
+    @PutMapping("/deposits/{id}/reject")
+    public ResponseEntity<ApiResponse<DepositResponse>> rejectDeposit(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body,
+            @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        String note = body != null ? body.get("note") : null;
+        return ResponseEntity.ok(ApiResponse.ok("Đã từ chối yêu cầu nạp tiền!",
+                walletService.rejectDeposit(id, note, currentUser.getEmail())));
     }
 
     // --- Báo cáo vi phạm ---

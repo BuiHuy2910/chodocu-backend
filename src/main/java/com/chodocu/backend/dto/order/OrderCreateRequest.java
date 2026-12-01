@@ -32,4 +32,7 @@ public class OrderCreateRequest {
 
     @Size(max = 500, message = "Ghi chú tối đa 500 ký tự")
     private String buyerNote;
+
+    /** Phương thức thanh toán: CASH (mặc định) hoặc WALLET (ví giữ tiền Escrow). */
+    private String paymentMethod;
 }

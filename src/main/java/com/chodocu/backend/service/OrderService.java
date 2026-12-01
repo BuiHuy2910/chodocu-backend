@@ -6,6 +6,7 @@ import com.chodocu.backend.dto.order.OrderResponse;
 import com.chodocu.backend.entity.*;
 import com.chodocu.backend.enums.MessageType;
 import com.chodocu.backend.enums.OrderStatus;
+import com.chodocu.backend.enums.PaymentMethod;
 import com.chodocu.backend.enums.ProductStatus;
 import com.chodocu.backend.enums.Role;
 import com.chodocu.backend.exception.BadRequestException;
@@ -51,6 +52,7 @@ public class OrderService {
     private final NotificationService notificationService;
     private final ChatService chatService;
     private final AdminStatsCache adminStatsCache;
+    private final WalletService walletService;
 
     // ----------------------------------------------------------------
     // Người mua đặt mua
@@ -68,6 +70,7 @@ public class OrderService {
         String meetupTime = MeetupRules.requireTime(request.getMeetupTime());
 
         BigDecimal offeredPrice = request.getOfferedPrice() != null ? request.getOfferedPrice() : product.getPrice();
+        PaymentMethod paymentMethod = parsePaymentMethod(request.getPaymentMethod(), offeredPrice);
 
         // Chốt phí sàn NGAY khi tạo đơn để tránh admin đổi cấu hình giữa chừng
         FeeCalculationResponse fee = platformSettingService.calculate(offeredPrice);
@@ -82,6 +85,8 @@ public class OrderService {
                 .meetupTime(meetupTime)
                 .buyerNote(cleanNote(request.getBuyerNote()))
                 .status(OrderStatus.PENDING)
+                .paymentMethod(paymentMethod)
+                .paymentStatus(paymentMethod == PaymentMethod.WALLET ? "ESCROW_LOCKED" : "PENDING_PAYMENT")
                 .platformFeeRate(fee.getFeeRate())
                 .platformFeeAmount(fee.getPlatformFeeAmount())
                 .finalSellerAmount(fee.getSellerReceiveAmount())
@@ -92,6 +97,11 @@ public class OrderService {
 
         OrderRequest savedOrder = orderRepository.save(order);
         savedOrder.setOrderCode(String.format("PD%06d", savedOrder.getId()));
+
+        // Phương án A: nếu chọn thanh toán qua Ví (Escrow), tạm giữ số tiền người mua phải trả ngay khi đặt
+        if (paymentMethod == PaymentMethod.WALLET) {
+            walletService.lockForOrder(buyer, savedOrder, savedOrder.getFinalBuyerAmount());
+        }
 
         sendMeetupMessage(savedOrder);
         notificationService.createNotification(
@@ -125,6 +135,10 @@ public class OrderService {
         }
         if (!SELLABLE_PRODUCT_STATUSES.contains(order.getProduct().getStatus())) {
             throw new BadRequestException("Tin đăng đang chờ duyệt hoặc đã kết thúc, chưa thể chốt giao dịch");
+        }
+        // Đơn tiền mặt: kiểm tra ví người bán có đủ phí nền tảng trước khi chốt
+        if (order.getPaymentMethod() == PaymentMethod.CASH) {
+            walletService.ensureSufficientFeeForCashOrder(order);
         }
 
         order.setStatus(OrderStatus.ACCEPTED);
@@ -170,6 +184,10 @@ public class OrderService {
         if (order.getStatus() != OrderStatus.ACCEPTED) {
             throw new BadRequestException("Chỉ có thể hoàn tất đơn đang ở trạng thái Đang giao dịch");
         }
+        // An toàn Escrow: đơn thanh toán qua Ví chỉ người mua mới được xác nhận đã nhận hàng để giải ngân
+        if (order.getPaymentMethod() == PaymentMethod.WALLET && !order.getBuyer().getId().equals(user.getId())) {
+            throw new BadRequestException("Đơn thanh toán bằng Ví chỉ người mua mới được xác nhận đã nhận hàng để giải ngân.");
+        }
 
         // Dùng phí đã chốt lúc tạo đơn; nếu thiếu (đơn cũ) thì tính lại
         if (order.getPlatformFeeAmount() == null || order.getPlatformFeeAmount().signum() <= 0) {
@@ -180,6 +198,7 @@ public class OrderService {
             order.setFinalBuyerAmount(calc.getBuyerPayAmount());
             order.setFeePayer(calc.getFeePayer());
         }
+        settlePaymentOnComplete(order);
         order.setStatus(OrderStatus.COMPLETED);
         order.setPaymentStatus("COMPLETED");
         order.setCompletedAt(DisplayFormat.nowUtc());
@@ -265,6 +284,7 @@ public class OrderService {
         order.setStatus(isSeller ? OrderStatus.REJECTED : OrderStatus.CANCELLED);
         order.setCancelReason(cleanReason);
         order.setStatusUpdatedBy(user.getId());
+        refundEscrowIfLocked(order, cleanReason);
         reopenProductIfReserved(order, previousStatus);
 
         String action = isSeller ? "Người bán đã từ chối yêu cầu mua." : "Người mua đã hủy yêu cầu mua.";
@@ -351,6 +371,7 @@ public class OrderService {
                     BigDecimal fee = order.getPlatformFeeAmount() != null ? order.getPlatformFeeAmount() : BigDecimal.ZERO;
                     order.setFinalSellerAmount(order.getOfferedPrice().subtract(fee));
                 }
+                settlePaymentOnComplete(order);
                 order.setStatus(OrderStatus.COMPLETED);
                 order.setPaymentStatus("COMPLETED");
                 order.setCompletedAt(DisplayFormat.nowUtc());
@@ -364,6 +385,7 @@ public class OrderService {
             case CANCELLED, REJECTED -> {
                 order.setStatus(target);
                 order.setCancelReason(adminNote != null ? adminNote : "Admin hủy đơn");
+                refundEscrowIfLocked(order, order.getCancelReason());
                 reopenProductIfReserved(order, previousStatus);
             }
             case PENDING -> throw new BadRequestException("Không thể đưa đơn về trạng thái Chờ duyệt");
@@ -432,6 +454,7 @@ public class OrderService {
             other.setStatus(OrderStatus.REJECTED);
             other.setCancelReason(reason);
             other.setStatusUpdatedBy(acceptedOrder.getSeller().getId());
+            refundEscrowIfLocked(other, reason);
             orderRepository.save(other);
 
             chatService.sendSystemMessage(other.getSeller(), other.getBuyer(), other.getProduct(),
@@ -520,5 +543,36 @@ public class OrderService {
     private User findUserByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+    }
+
+    private PaymentMethod parsePaymentMethod(String raw, BigDecimal offeredPrice) {
+        if (offeredPrice == null || offeredPrice.signum() <= 0) {
+            return PaymentMethod.CASH;
+        }
+        if (!StringUtils.hasText(raw)) {
+            return PaymentMethod.CASH;
+        }
+        try {
+            return PaymentMethod.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Phương thức thanh toán không hợp lệ (chỉ hỗ trợ CASH hoặc WALLET)");
+        }
+    }
+
+    private void settlePaymentOnComplete(OrderRequest order) {
+        if (order.getPaymentMethod() == PaymentMethod.WALLET) {
+            if ("ESCROW_LOCKED".equals(order.getPaymentStatus())) {
+                walletService.settleWalletOrder(order);
+            }
+        } else {
+            walletService.deductCashOrderFee(order);
+        }
+    }
+
+    private void refundEscrowIfLocked(OrderRequest order, String reason) {
+        if (order.getPaymentMethod() == PaymentMethod.WALLET && "ESCROW_LOCKED".equals(order.getPaymentStatus())) {
+            walletService.unlockForOrder(order.getBuyer(), order, order.getFinalBuyerAmount(), reason);
+            order.setPaymentStatus("REFUNDED");
+        }
     }
 }

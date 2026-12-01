@@ -26,6 +26,7 @@ public class OrderResponse {
     private String sellerNote;
     private String status;
     private String statusLabel;
+    private String paymentMethod;
     private String paymentStatus;
     private String feePayer;
     private BigDecimal platformFeeRate;

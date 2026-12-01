@@ -1,6 +1,7 @@
 package com.chodocu.backend.entity;
 
 import com.chodocu.backend.enums.OrderStatus;
+import com.chodocu.backend.enums.PaymentMethod;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -71,7 +72,13 @@ public class OrderRequest {
 
     private Long feeTierId;
 
-    // PENDING_PAYMENT, COMPLETED, WAIVED
+    /** Phương thức thanh toán: CASH (tiền mặt) | WALLET (ví giữ tiền Escrow) */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private PaymentMethod paymentMethod = PaymentMethod.CASH;
+
+    // PENDING_PAYMENT, ESCROW_LOCKED, COMPLETED, REFUNDED, WAIVED
     @Builder.Default
     private String paymentStatus = "PENDING_PAYMENT";
 

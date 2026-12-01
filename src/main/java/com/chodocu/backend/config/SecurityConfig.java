@@ -58,6 +58,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/health").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
+                        // Webhook dự phòng nạp tiền VietQR (tự kiểm tra X-Webhook-Secret trong WebhookController)
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/vietqr").permitAll()
                         // Khách vãng lai vẫn xem được tin đăng, danh mục, trường
                         // ("/my-posts" khớp mẫu "/{id}" nên phải khai báo cần đăng nhập trước)
                         .requestMatchers(HttpMethod.GET, "/api/products/my-posts").authenticated()

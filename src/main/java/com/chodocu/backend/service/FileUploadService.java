@@ -35,8 +35,8 @@ import java.util.UUID;
 @Slf4j
 public class FileUploadService {
 
-    /** Thư mục được phép: ảnh sản phẩm, ảnh đại diện, ảnh gửi trong chat. */
-    private static final Set<String> ALLOWED_FOLDERS = Set.of("products", "avatars", "chat");
+    /** Thư mục được phép: ảnh sản phẩm, ảnh đại diện, ảnh chat, ảnh biên lai nạp tiền. */
+    private static final Set<String> ALLOWED_FOLDERS = Set.of("products", "avatars", "chat", "receipts");
 
     /** Loại ảnh được phép -> đuôi file khi lưu (không dùng đuôi file người dùng gửi lên). */
     private static final Map<String, String> EXTENSIONS = Map.of(

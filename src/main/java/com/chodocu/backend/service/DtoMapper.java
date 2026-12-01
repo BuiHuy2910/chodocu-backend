@@ -179,6 +179,7 @@ public class DtoMapper {
                 .sellerNote(order.getSellerNote())
                 .status(order.getStatus().name())
                 .statusLabel(getOrderStatusLabel(order.getStatus()))
+                .paymentMethod(order.getPaymentMethod() != null ? order.getPaymentMethod().name() : "CASH")
                 .paymentStatus(order.getPaymentStatus())
                 .feePayer(order.getFeePayer())
                 .platformFeeRate(order.getPlatformFeeRate())
