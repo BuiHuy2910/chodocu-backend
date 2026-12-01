@@ -44,6 +44,22 @@ public class WalletTransaction {
     @Column(length = 500)
     private String description;
 
+    /** Phí sàn đang giữ trước / sau bút toán (null với các dòng cũ trước khi có cột này). */
+    @Column(precision = 15, scale = 0)
+    private BigDecimal lockedBefore;
+
+    @Column(precision = 15, scale = 0)
+    private BigDecimal lockedAfter;
+
+    /** Người thực hiện (admin khi duyệt nạp / điều chỉnh số dư / xử lý đơn thay); null = người dùng hoặc hệ thống. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "actor_id")
+    private User actor;
+
+    /** Khóa chống ghi trùng cho thao tác admin (bấm 2 lần / gửi lại request). */
+    @Column(length = 64, unique = true)
+    private String idempotencyKey;
+
     private LocalDateTime createdAt;
 
     @PrePersist

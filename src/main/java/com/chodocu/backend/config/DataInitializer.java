@@ -549,12 +549,14 @@ public class DataInitializer implements CommandLineRunner {
         addSettingIfMissing(existingKeys, toInsert, "min_platform_fee", "2000", "Phí sàn tối thiểu (VNĐ)");
         addSettingIfMissing(existingKeys, toInsert, "max_platform_fee", "50000", "Phí sàn tối đa (VNĐ). 0 = không giới hạn");
         addSettingIfMissing(existingKeys, toInsert, "fee_enabled", "true", "Bật/tắt thu phí sàn");
-        addSettingIfMissing(existingKeys, toInsert, "fee_payer", "SELLER", "Bên chịu phí: SELLER | BUYER | SPLIT");
         addSettingIfMissing(existingKeys, toInsert, "fee_round_step", "1000", "Làm tròn phí theo bước (VNĐ)");
         addSettingIfMissing(existingKeys, toInsert, "post_require_approval", "true", "Bài đăng phải chờ admin duyệt");
         addSettingIfMissing(existingKeys, toInsert, "max_images_per_post", "5", "Số ảnh tối đa mỗi bài đăng");
-        addSettingIfMissing(existingKeys, toInsert, "order_auto_cancel_hours", "72", "Tự hủy đơn PENDING sau N giờ");
+        addSettingIfMissing(existingKeys, toInsert, "order_auto_cancel_hours", "72", "Tự hủy đơn PENDING sau N giờ. 0 = tắt");
+        addSettingIfMissing(existingKeys, toInsert, "min_wallet_balance_to_post", "50000",
+                "Số dư ví khả dụng tối thiểu để đăng bài bán (VNĐ). 0 = tắt");
         addSettingIfMissing(existingKeys, toInsert, "app_name", "Chợ Đồ Cũ", "Tên ứng dụng hiển thị");
+        // fee_payer (phí luôn do người bán chịu) và min_withdraw_amount (ví không rút tiền) đã bỏ: không tạo nữa.
 
         if (!toInsert.isEmpty()) {
             platformSettingRepository.saveAll(toInsert);

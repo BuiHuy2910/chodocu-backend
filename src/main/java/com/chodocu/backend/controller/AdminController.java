@@ -7,7 +7,12 @@ import com.chodocu.backend.dto.admin.*;
 import com.chodocu.backend.dto.auth.UserSummaryDto;
 import com.chodocu.backend.dto.order.OrderResponse;
 import com.chodocu.backend.dto.product.ProductResponse;
+import com.chodocu.backend.dto.wallet.AdminWalletResponse;
 import com.chodocu.backend.dto.wallet.DepositResponse;
+import com.chodocu.backend.dto.wallet.PlatformTransactionResponse;
+import com.chodocu.backend.dto.wallet.PlatformWalletResponse;
+import com.chodocu.backend.dto.wallet.WalletAdjustRequest;
+import com.chodocu.backend.dto.wallet.WalletTransactionResponse;
 import com.chodocu.backend.enums.DepositStatus;
 import com.chodocu.backend.enums.OrderStatus;
 import com.chodocu.backend.enums.ProductStatus;
@@ -176,7 +181,11 @@ public class AdminController {
                 adminService.getOrdersPage(status, keyword, page, size)));
     }
 
-    /** Body: {"status": "CANCELLED", "note": "..."} */
+    /**
+     * Body: {"status": "CANCELLED", "note": "...", "waiveFee": false}.
+     * Chỉ chuyển theo luồng hợp lệ; waiveFee chỉ có tác dụng khi hoàn tất (miễn phí sàn).
+     * Sàn không giữ tiền hộ nên không có thao tác hoàn tiền đơn: hủy đơn đã chấp nhận chỉ trả lại phí sàn đã giữ.
+     */
     @PreAuthorize(ADMIN_ONLY)
     @PutMapping("/orders/{id}/status")
     public ResponseEntity<ApiResponse<OrderResponse>> updateOrderStatus(
@@ -185,7 +194,8 @@ public class AdminController {
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         OrderResponse updated = orderService.adminUpdateStatus(
-                id, parseOrderStatus(body.get("status")), body.get("note"), currentUser.getEmail());
+                id, parseOrderStatus(body.get("status")), body.get("note"),
+                Boolean.parseBoolean(String.valueOf(body.get("waiveFee")).trim()), currentUser.getEmail());
         return ResponseEntity.ok(ApiResponse.ok("Đã cập nhật trạng thái đơn hàng!", updated));
     }
 
@@ -290,19 +300,86 @@ public class AdminController {
                 platformSettingService.updateSetting(key, body.get("value"), currentUser.getEmail())));
     }
 
+    // --- Ví người dùng (chỉ ADMIN) ---
+
+    /** Danh sách ví mọi tài khoản (kể cả chưa phát sinh ví), meta = tổng quan toàn hệ thống. */
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/wallets")
+    public ResponseEntity<ApiResponse<PageResponse<AdminWalletResponse>>> getWallets(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "15") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Danh sách ví người dùng", walletService.searchWallets(keyword, page, size)));
+    }
+
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/wallets/overview")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getWalletOverview() {
+        return ResponseEntity.ok(ApiResponse.ok("Tổng quan ví", walletService.getWalletOverview()));
+    }
+
+    /** Ví doanh thu sàn (thu nhập admin): phí sàn thu từ người bán khi đơn hoàn tất. */
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/platform-wallet")
+    public ResponseEntity<ApiResponse<PlatformWalletResponse>> getPlatformWallet() {
+        return ResponseEntity.ok(ApiResponse.ok("Ví doanh thu sàn", walletService.getPlatformWallet()));
+    }
+
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/platform-wallet/transactions")
+    public ResponseEntity<ApiResponse<PageResponse<PlatformTransactionResponse>>> getPlatformTransactions(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Sổ doanh thu sàn", walletService.getPlatformTransactions(page, size)));
+    }
+
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/wallets/{userId}")
+    public ResponseEntity<ApiResponse<AdminWalletResponse>> getWallet(@PathVariable Long userId) {
+        return ResponseEntity.ok(ApiResponse.ok("Chi tiết ví", walletService.getWalletDetail(userId)));
+    }
+
+    @PreAuthorize(ADMIN_ONLY)
+    @GetMapping("/wallets/{userId}/transactions")
+    public ResponseEntity<ApiResponse<PageResponse<WalletTransactionResponse>>> getWalletTransactions(
+            @PathVariable Long userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Lịch sử biến động ví",
+                walletService.getUserTransactions(userId, page, size)));
+    }
+
+    /** Nạp / trừ tiền thủ công. Body: {"direction":"CREDIT|DEBIT","amount":50000,"reason":"...","requestId":"uuid"} */
+    @PreAuthorize(ADMIN_ONLY)
+    @PostMapping("/wallets/{userId}/adjust")
+    public ResponseEntity<ApiResponse<WalletTransactionResponse>> adjustWallet(
+            @PathVariable Long userId,
+            @Valid @RequestBody WalletAdjustRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        WalletTransactionResponse tx = walletService.adjustBalance(userId, request, currentUser.getEmail());
+        boolean credit = "CREDIT".equalsIgnoreCase(request.getDirection());
+        return ResponseEntity.ok(ApiResponse.ok(credit ? "Đã nạp tiền vào ví!" : "Đã trừ tiền khỏi ví!", tx));
+    }
+
     // --- Duyệt nạp tiền ví VietQR (chỉ ADMIN) ---
 
     @PreAuthorize(ADMIN_ONLY)
     @GetMapping("/deposits")
     public ResponseEntity<ApiResponse<PageResponse<DepositResponse>>> getDeposits(
             @RequestParam(required = false) DepositStatus status,
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size
     ) {
         return ResponseEntity.ok(ApiResponse.ok("Danh sách yêu cầu nạp tiền VietQR",
-                walletService.getAdminDeposits(status, page, size)));
+                walletService.getAdminDeposits(status, keyword, page, size)));
     }
 
+    /** Body: {"note": "...", "amount": 100000} — amount = số tiền thực nhận theo sao kê (bỏ trống = đúng số yêu cầu). */
     @PreAuthorize(ADMIN_ONLY)
     @PutMapping("/deposits/{id}/approve")
     public ResponseEntity<ApiResponse<DepositResponse>> approveDeposit(
@@ -311,8 +388,9 @@ public class AdminController {
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         String note = body != null ? body.get("note") : null;
+        BigDecimal amount = parseOptionalAmount(body != null ? body.get("amount") : null);
         return ResponseEntity.ok(ApiResponse.ok("Đã duyệt nạp tiền và cộng số dư vào ví!",
-                walletService.approveDeposit(id, note, currentUser.getEmail())));
+                walletService.approveDeposit(id, amount, note, currentUser.getEmail())));
     }
 
     @PreAuthorize(ADMIN_ONLY)
@@ -350,6 +428,21 @@ public class AdminController {
         String note = body.getOrDefault("note", "");
         return ResponseEntity.ok(ApiResponse.ok("Đã xử lý báo cáo!",
                 reportService.resolveReport(id, note, action, currentUser.getEmail())));
+    }
+
+    private BigDecimal parseOptionalAmount(String raw) {
+        if (raw == null || raw.isBlank() || "null".equalsIgnoreCase(raw.trim())) {
+            return null;
+        }
+        String s = raw.trim().replace(" ", "");
+        if (s.matches("\\d{1,3}([.,]\\d{3})+")) {
+            s = s.replace(".", "").replace(",", ""); // "100.000" / "100,000" → 100000
+        }
+        try {
+            return new BigDecimal(s);
+        } catch (NumberFormatException e) {
+            throw new BadRequestException("Số tiền thực nhận không hợp lệ");
+        }
     }
 
     private OrderStatus parseOrderStatus(String raw) {

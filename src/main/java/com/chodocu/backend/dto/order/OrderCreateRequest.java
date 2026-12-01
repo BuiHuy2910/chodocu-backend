@@ -33,6 +33,9 @@ public class OrderCreateRequest {
     @Size(max = 500, message = "Ghi chú tối đa 500 ký tự")
     private String buyerNote;
 
-    /** Phương thức thanh toán: CASH (mặc định) hoặc WALLET (ví giữ tiền Escrow). */
+    /**
+     * Không bắt buộc: bỏ trống hoặc "CASH" = thanh toán trực tiếp cho người bán (tiền mặt / chuyển khoản).
+     * "WALLET" (app cũ) bị từ chối với lỗi 400 vì sàn không còn giữ tiền hộ.
+     */
     private String paymentMethod;
 }

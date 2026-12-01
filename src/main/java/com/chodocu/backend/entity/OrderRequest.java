@@ -58,27 +58,28 @@ public class OrderRequest {
     @Builder.Default
     private BigDecimal platformFeeAmount = BigDecimal.ZERO;
 
+    /** Người bán thực nhận = giá - phí sàn (snapshot lúc đặt). */
     @Column(precision = 15, scale = 0)
     private BigDecimal finalSellerAmount;
 
-    /** Số tiền người mua phải trả (giá + phí nếu người mua chịu phí) */
+    /** Người mua trả trực tiếp cho người bán = giá (người mua không trả phí sàn). */
     @Column(precision = 15, scale = 0)
     private BigDecimal finalBuyerAmount;
 
-    /** SELLER | BUYER | SPLIT */
+    /** Luôn SELLER: phí sàn do người bán chịu (cột giữ lại cho dữ liệu cũ). */
     @Column(length = 20)
     @Builder.Default
     private String feePayer = "SELLER";
 
     private Long feeTierId;
 
-    /** Phương thức thanh toán: CASH (tiền mặt) | WALLET (ví giữ tiền Escrow) */
+    /** Luôn CASH: hai bên thanh toán trực tiếp, sàn không giữ tiền hộ (DB chỉ cho phép 'CASH'). */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
     private PaymentMethod paymentMethod = PaymentMethod.CASH;
 
-    // PENDING_PAYMENT, ESCROW_LOCKED, COMPLETED, REFUNDED, WAIVED
+    /** Trạng thái phí sàn, xem {@link com.chodocu.backend.enums.PaymentStatuses}. */
     @Builder.Default
     private String paymentStatus = "PENDING_PAYMENT";
 

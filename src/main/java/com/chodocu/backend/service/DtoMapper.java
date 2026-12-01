@@ -11,9 +11,12 @@ import com.chodocu.backend.entity.Product;
 import com.chodocu.backend.entity.University;
 import com.chodocu.backend.entity.User;
 import com.chodocu.backend.enums.OrderStatus;
+import com.chodocu.backend.enums.PaymentMethod;
+import com.chodocu.backend.enums.PaymentStatuses;
 import com.chodocu.backend.util.DisplayFormat;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -179,13 +182,16 @@ public class DtoMapper {
                 .sellerNote(order.getSellerNote())
                 .status(order.getStatus().name())
                 .statusLabel(getOrderStatusLabel(order.getStatus()))
-                .paymentMethod(order.getPaymentMethod() != null ? order.getPaymentMethod().name() : "CASH")
+                // Hai bên thanh toán trực tiếp, phí sàn luôn do người bán chịu: số tiền tính lại từ giá + phí
+                // (không đọc final_*_amount / fee_payer cũ trong DB để dữ liệu cũ hiển thị đúng mô hình hiện tại).
+                .paymentMethod(PaymentMethod.CASH.name())
                 .paymentStatus(order.getPaymentStatus())
-                .feePayer(order.getFeePayer())
+                .paymentStatusLabel(PaymentStatuses.label(order.getPaymentStatus()))
+                .feePayer(PlatformSettingService.FEE_PAYER_SELLER)
                 .platformFeeRate(order.getPlatformFeeRate())
                 .platformFeeAmount(order.getPlatformFeeAmount())
-                .finalSellerAmount(order.getFinalSellerAmount())
-                .finalBuyerAmount(order.getFinalBuyerAmount())
+                .finalSellerAmount(sellerNetOf(order))
+                .finalBuyerAmount(priceOf(order))
                 .cancelReason(order.getCancelReason())
                 .disputeReason(order.getDisputeReason())
                 .createdAt(DisplayFormat.dateTime(order.getCreatedAt()))
@@ -195,6 +201,17 @@ public class DtoMapper {
                 .updatedAtIso(DisplayFormat.iso(order.getUpdatedAt()))
                 .completedAtIso(DisplayFormat.iso(order.getCompletedAt()))
                 .build();
+    }
+
+    /** Người mua trả trực tiếp cho người bán đúng giá đơn. */
+    private static BigDecimal priceOf(OrderRequest order) {
+        return order.getOfferedPrice() != null ? order.getOfferedPrice() : BigDecimal.ZERO;
+    }
+
+    /** Người bán thực nhận = giá đơn - phí sàn (không âm). */
+    private static BigDecimal sellerNetOf(OrderRequest order) {
+        BigDecimal fee = order.getPlatformFeeAmount() != null ? order.getPlatformFeeAmount() : BigDecimal.ZERO;
+        return priceOf(order).subtract(fee).max(BigDecimal.ZERO);
     }
 
     // ---------------------------------------------------------------------

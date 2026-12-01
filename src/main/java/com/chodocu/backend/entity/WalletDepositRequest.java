@@ -69,6 +69,10 @@ public class WalletDepositRequest {
     @Column(length = 120)
     private String providerRef;
 
+    /** Số tiền thực tế đã cộng vào ví (có thể khác số yêu cầu nếu người dùng chuyển thiếu / dư). */
+    @Column(precision = 15, scale = 0)
+    private BigDecimal creditedAmount;
+
     private LocalDateTime expiresAt;
 
     private LocalDateTime createdAt;

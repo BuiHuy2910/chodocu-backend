@@ -70,6 +70,8 @@ public class ProductService {
     private final DtoMapper dtoMapper;
     private final PlatformSettingService platformSettingService;
     private final AdminStatsCache adminStatsCache;
+    private final WalletService walletService;
+    private final OrderService orderService;
 
     // ----------------------------------------------------------------
     // Xem tin
@@ -152,6 +154,11 @@ public class ProductService {
     public ProductResponse createProduct(ProductRequest request, String sellerEmail) {
         User seller = findUserByEmail(sellerEmail);
 
+        // Đăng bài BÁN (không phải tặng miễn phí) cần số dư ví khả dụng tối thiểu (mặc định 50.000đ)
+        if (!Boolean.TRUE.equals(request.getIsFree())) {
+            walletService.requireBalanceToPost(seller);
+        }
+
         // Quyền bỏ qua bước duyệt do server quyết định, không tin dữ liệu từ client
         boolean skipModeration = isStaff(seller) || !platformSettingService.isPostApprovalRequired();
 
@@ -172,6 +179,13 @@ public class ProductService {
         User user = findUserByEmail(userEmail);
         requireOwnerOrStaff(product, user, "Bạn chỉ có thể chỉnh sửa tin đăng của chính mình");
 
+        // Gửi lại tin bị từ chối, hoặc đổi tin "tặng miễn phí" thành tin bán = đăng bài bán mới -> cần đủ số dư ví
+        boolean wasRejected = product.getStatus() == ProductStatus.REJECTED;
+        boolean wasFree = Boolean.TRUE.equals(product.getIsFree());
+        if (!isStaff(user) && !Boolean.TRUE.equals(request.getIsFree()) && (wasRejected || wasFree)) {
+            walletService.requireBalanceToPost(user);
+        }
+
         applyRequest(product, request);
 
         // Người bán sửa nội dung -> tin phải được duyệt lại (trừ khi đang giao dịch / đã bán)
@@ -191,9 +205,12 @@ public class ProductService {
     /**
      * Người bán chỉ được: ẩn tin, hiện lại tin, đánh dấu đã bán (xem OWNER_TRANSITIONS).
      * Admin / kiểm duyệt viên được chuyển sang bất kỳ trạng thái nào.
+     * Tin đang có đơn đã chốt / tranh chấp thì phải xử lý đơn trước (tránh né phí sàn hoặc kẹt phí sàn đang giữ);
+     * tin chuyển sang Đã bán / Bị từ chối thì các đơn chờ duyệt tự bị từ chối.
      */
     @Transactional
     public ProductResponse updateProductStatus(Long productId, ProductStatus newStatus, String userEmail) {
+        orderService.lockProduct(productId);
         Product product = findProduct(productId);
         User user = findUserByEmail(userEmail);
         requireOwnerOrStaff(product, user, "Bạn không có quyền đổi trạng thái tin đăng này");
@@ -201,14 +218,20 @@ public class ProductService {
         if (!isStaff(user) && !isAllowedOwnerTransition(product.getStatus(), newStatus)) {
             throw new BadRequestException("Không thể chuyển trạng thái tin đăng này");
         }
+        if (newStatus != product.getStatus()) {
+            orderService.assertNoActiveDeal(productId);
+        }
 
         if (newStatus == ProductStatus.SOLD && product.getStatus() != ProductStatus.SOLD) {
-            User seller = product.getSeller();
-            seller.setCompletedDeals(seller.getCompletedDeals() + 1);
-            userRepository.save(seller);
+            userRepository.incrementCompletedDeals(product.getSeller().getId());
         }
         product.setStatus(newStatus);
         Product saved = productRepository.save(product);
+        if (newStatus == ProductStatus.SOLD || newStatus == ProductStatus.REJECTED) {
+            orderService.closePendingOrders(productId, newStatus == ProductStatus.SOLD
+                    ? "Người bán đã đánh dấu sản phẩm là đã bán"
+                    : "Tin đăng đã bị gỡ khỏi sàn", user);
+        }
         adminStatsCache.invalidate();
         return dtoMapper.toProductResponse(saved, false);
     }
@@ -216,6 +239,8 @@ public class ProductService {
     /** Xóa tin chưa phát sinh giao dịch. Tin đã có đơn hàng thì chỉ được ẩn để giữ lịch sử. */
     @Transactional
     public void deleteProduct(Long productId, String userEmail) {
+        // Khóa tin trước khi kiểm tra: tránh vừa kiểm tra xong thì có người đặt đơn (đơn mới trỏ tới tin bị xóa)
+        orderService.lockProduct(productId);
         Product product = findProduct(productId);
         User user = findUserByEmail(userEmail);
         requireOwnerOrStaff(product, user, "Bạn chỉ có thể xóa tin đăng của chính mình");

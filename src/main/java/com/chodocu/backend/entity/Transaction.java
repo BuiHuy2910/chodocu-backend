@@ -45,10 +45,23 @@ public class Transaction {
     @Column(nullable = false, precision = 15, scale = 0)
     private BigDecimal sellerReceiveAmount;
 
+    /**
+     * Cột cũ: dòng bị loại khỏi doanh thu. Sàn không còn hoàn tiền đơn nên luôn false với dữ liệu mới;
+     * các báo cáo doanh thu vẫn lọc refunded = false để an toàn với dữ liệu cũ.
+     */
+    @Column(nullable = false)
+    @Builder.Default
+    private Boolean refunded = false;
+
+    private LocalDateTime refundedAt;
+
     private LocalDateTime createdAt;
 
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
+        if (refunded == null) {
+            refunded = false;
+        }
     }
 }

@@ -20,13 +20,14 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- =====================
 -- 1. PLATFORM SETTINGS (phí sàn mặc định)
+--    Phí sàn luôn do người bán chịu (không có cấu hình fee_payer); người mua thanh toán trực tiếp
+--    cho người bán, sàn không giữ tiền hộ và ví không rút tiền (không có min_withdraw_amount).
 -- =====================
 INSERT INTO platform_settings (setting_key, value, description) VALUES
 ('platform_fee_rate',   '0.05',    'Tỷ lệ phí sàn cơ bản (0.05 = 5%)'),
 ('min_platform_fee',    '2000',    'Phí sàn tối thiểu (VNĐ). Áp dụng khi % phí nhỏ hơn giá trị này'),
 ('max_platform_fee',    '50000',   'Phí sàn tối đa (VNĐ). 0 = không giới hạn'),
 ('fee_enabled',         'true',    'Bật/tắt tính phí sàn'),
-('fee_payer',           'SELLER',  'Bên chịu phí: SELLER | BUYER | SPLIT'),
 ('fee_round_step',      '1000',    'Làm tròn phí sàn theo bước (VNĐ)'),
 ('app_name',            'Chợ Đồ Cũ', 'Tên ứng dụng hiển thị'),
 ('max_images_per_post', '5',       'Số ảnh tối đa mỗi bài đăng'),

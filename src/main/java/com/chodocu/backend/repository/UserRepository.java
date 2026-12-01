@@ -18,6 +18,11 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    /** Tăng số giao dịch thành công bằng 1 câu UPDATE nguyên tử (tránh mất cập nhật khi nhiều đơn hoàn tất cùng lúc). */
+    @Modifying
+    @Query("UPDATE User u SET u.completedDeals = COALESCE(u.completedDeals, 0) + 1 WHERE u.id = :userId")
+    int incrementCompletedDeals(@Param("userId") Long userId);
+
     @EntityGraph(attributePaths = {"university"})
     Optional<User> findByEmail(String email);
 

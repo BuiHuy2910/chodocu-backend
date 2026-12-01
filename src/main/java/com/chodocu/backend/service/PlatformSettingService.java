@@ -21,6 +21,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,6 +33,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Cài đặt hệ thống và cách tính phí sàn.
+ * Sàn chỉ là trung gian: người mua trả tiền trực tiếp cho người bán, sàn thu phí theo % của NGƯỜI BÁN khi đơn hoàn tất.
+ * Phí = giá × tỷ lệ (bậc phí đang bật khớp giá, hoặc platform_fee_rate) -> làm tròn theo fee_round_step
+ * -> kẹp trong min_platform_fee / max_platform_fee (không vượt giá đơn); fee_enabled = false -> phí 0.
+ * Bên chịu phí luôn là người bán (cài đặt fee_payer đã bỏ); ví không rút tiền (min_withdraw_amount đã bỏ).
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -48,8 +57,29 @@ public class PlatformSettingService {
     public static final String MIN_FEE = "min_platform_fee";
     public static final String MAX_FEE = "max_platform_fee";
     public static final String FEE_ENABLED = "fee_enabled";
-    public static final String FEE_PAYER = "fee_payer";
     public static final String FEE_ROUND_STEP = "fee_round_step";
+    /** Số dư ví khả dụng tối thiểu để được đăng bài bán (VNĐ). 0 = tắt. */
+    public static final String MIN_WALLET_BALANCE_TO_POST = "min_wallet_balance_to_post";
+    /** Tự hủy đơn PENDING sau N giờ người bán không phản hồi. 0 = tắt. */
+    public static final String ORDER_AUTO_CANCEL_HOURS = "order_auto_cancel_hours";
+
+    /** Bên chịu phí sàn: luôn là người bán. */
+    public static final String FEE_PAYER_SELLER = "SELLER";
+
+    /**
+     * Cài đặt đã bỏ: không được tạo / sửa qua API, bị ẩn khỏi danh sách và không ảnh hưởng cách tính phí
+     * (dòng còn sót trong DB cũ bị bỏ qua; wallet_v3_direct_payment_migration.sql xóa hẳn).
+     */
+    private static final Map<String, String> REMOVED_SETTINGS = Map.of(
+            "fee_payer", "Cài đặt \"fee_payer\" đã bỏ: phí sàn luôn do người bán chịu "
+                    + "(giữ khi chấp nhận đơn, trừ vào ví người bán khi đơn hoàn tất).",
+            "min_withdraw_amount", "Cài đặt \"min_withdraw_amount\" đã bỏ: ví không hỗ trợ rút tiền, "
+                    + "chỉ dùng để nạp tiền, đủ điều kiện đăng tin và trả phí sàn."
+    );
+
+    private static final BigDecimal DEFAULT_MIN_WALLET_BALANCE_TO_POST = new BigDecimal("50000");
+    private static final int DEFAULT_ORDER_AUTO_CANCEL_HOURS = 72;
+    private static final BigDecimal MAX_MONEY_SETTING = new BigDecimal("100000000");
 
     private volatile Map<String, String> cachedSettings;
     private volatile long settingsExpireAt;
@@ -114,11 +144,6 @@ public class PlatformSettingService {
         return v == null || Boolean.parseBoolean(v);
     }
 
-    public String getFeePayer() {
-        String v = getSettingValue(FEE_PAYER);
-        return v != null ? v.toUpperCase(Locale.ROOT) : "SELLER";
-    }
-
     public BigDecimal getRoundStep() {
         String v = getSettingValue(FEE_ROUND_STEP);
         return v != null ? new BigDecimal(v) : new BigDecimal("1000");
@@ -127,6 +152,34 @@ public class PlatformSettingService {
     public boolean isPostApprovalRequired() {
         String v = getSettingValue("post_require_approval");
         return v == null || Boolean.parseBoolean(v);
+    }
+
+    /** Số dư khả dụng tối thiểu để đăng bài bán; 0 = không yêu cầu. */
+    public BigDecimal getMinWalletBalanceToPost() {
+        return moneySetting(MIN_WALLET_BALANCE_TO_POST, DEFAULT_MIN_WALLET_BALANCE_TO_POST);
+    }
+
+    /** Số giờ trước khi đơn PENDING tự hủy; 0 = tắt. */
+    public int getOrderAutoCancelHours() {
+        String v = getSettingValue(ORDER_AUTO_CANCEL_HOURS);
+        if (v == null) return DEFAULT_ORDER_AUTO_CANCEL_HOURS;
+        try {
+            return Math.max(0, Integer.parseInt(v.trim()));
+        } catch (NumberFormatException e) {
+            return DEFAULT_ORDER_AUTO_CANCEL_HOURS;
+        }
+    }
+
+    /** Đọc 1 cài đặt tiền: giá trị hỏng (sửa tay trong DB) thì dùng mặc định thay vì lỗi 500. */
+    private BigDecimal moneySetting(String key, BigDecimal defaultValue) {
+        String v = getSettingValue(key);
+        if (v == null) return defaultValue;
+        try {
+            BigDecimal parsed = new BigDecimal(v.trim()).setScale(0, RoundingMode.HALF_UP);
+            return parsed.signum() < 0 ? BigDecimal.ZERO : parsed;
+        } catch (NumberFormatException | ArithmeticException e) {
+            return defaultValue;
+        }
     }
 
     /** Bậc phí áp dụng cho giá trị đơn, null nếu dùng tỷ lệ cơ bản. */
@@ -151,12 +204,12 @@ public class PlatformSettingService {
 
     /**
      * Tính đầy đủ: tỷ lệ, phí sàn, tiền người bán nhận, tiền người mua trả.
-     * Quy tắc: ưu tiên bậc phí -> % cơ bản -> min/max -> làm tròn theo bước.
+     * Quy tắc: ưu tiên bậc phí -> % cơ bản -> làm tròn theo bước -> min/max (không vượt giá đơn).
+     * Phí luôn do người bán chịu: người mua trả đúng giá đơn, người bán thực nhận = giá - phí.
      */
     public FeeCalculationResponse calculate(BigDecimal amount) {
         BigDecimal safeAmount = amount != null ? amount : BigDecimal.ZERO;
         boolean enabled = isFeeEnabled();
-        String payer = getFeePayer();
         PlatformFeeTier tier = resolveTier(safeAmount);
         BigDecimal rate = tier != null ? tier.getFeeRate() : getCurrentFeeRate();
 
@@ -178,27 +231,14 @@ public class PlatformSettingService {
             if (fee.compareTo(safeAmount) > 0) fee = safeAmount; // không thu quá giá trị đơn
         }
 
-        BigDecimal sellerReceive = safeAmount;
-        BigDecimal buyerPay = safeAmount;
-
-        switch (payer) {
-            case "BUYER" -> buyerPay = safeAmount.add(fee);
-            case "SPLIT" -> {
-                BigDecimal half = fee.divide(BigDecimal.valueOf(2), 0, RoundingMode.HALF_UP);
-                sellerReceive = safeAmount.subtract(half);
-                buyerPay = safeAmount.add(fee.subtract(half));
-            }
-            default -> sellerReceive = safeAmount.subtract(fee); // SELLER
-        }
-
         return FeeCalculationResponse.builder()
                 .orderAmount(safeAmount)
                 .feeRate(rate)
                 .feeRatePercent(rate.multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString())
                 .platformFeeAmount(fee)
-                .sellerReceiveAmount(sellerReceive)
-                .buyerPayAmount(buyerPay)
-                .feePayer(payer)
+                .sellerReceiveAmount(safeAmount.subtract(fee))
+                .buyerPayAmount(safeAmount)
+                .feePayer(FEE_PAYER_SELLER)
                 .appliedTierName(tier != null ? tier.getName() : "Tỷ lệ cơ bản")
                 .feeEnabled(enabled)
                 .build();
@@ -206,23 +246,48 @@ public class PlatformSettingService {
 
     public List<PlatformSettingDto> getAllSettings() {
         return settingRepository.findAllWithUpdatedBy().stream()
+                .filter(s -> !isRemovedSetting(s.getKey()))
                 .map(this::toDto)
                 .collect(Collectors.toList());
     }
 
     @Transactional
     public PlatformSettingDto updateSetting(String key, String value, String adminEmail) {
+        if (isRemovedSetting(key)) {
+            throw new BadRequestException(REMOVED_SETTINGS.get(key.trim().toLowerCase(Locale.ROOT)));
+        }
         User admin = userRepository.findByEmail(adminEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy admin"));
         validateSetting(key, value);
 
         PlatformSetting setting = settingRepository.findByKey(key)
                 .orElse(PlatformSetting.builder().key(key).build());
-        setting.setValue(value);
+        setting.setValue(value.trim());
         setting.setUpdatedBy(admin);
         PlatformSetting saved = settingRepository.save(setting);
         invalidateCache();
+        invalidateCacheAfterCommit();
         return toDto(saved);
+    }
+
+    /**
+     * Xóa cache thêm 1 lần sau khi commit: nếu có request đọc lại giá trị cũ trong lúc transaction
+     * chưa commit thì cache không bị "kẹt" giá trị cũ suốt 5 phút.
+     */
+    private void invalidateCacheAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    invalidateCache();
+                }
+            });
+        }
+    }
+
+    /** Cài đặt đã bỏ (fee_payer, min_withdraw_amount), so khớp không phân biệt hoa thường. */
+    private static boolean isRemovedSetting(String key) {
+        return key != null && REMOVED_SETTINGS.containsKey(key.trim().toLowerCase(Locale.ROOT));
     }
 
     private void validateSetting(String key, String value) {
@@ -242,15 +307,22 @@ public class PlatformSettingService {
                         throw new BadRequestException("Giá trị tiền không được âm");
                     }
                 }
+                case MIN_WALLET_BALANCE_TO_POST -> {
+                    BigDecimal amount = new BigDecimal(value.trim());
+                    if (amount.signum() < 0 || amount.compareTo(MAX_MONEY_SETTING) > 0
+                            || amount.stripTrailingZeros().scale() > 0) {
+                        throw new BadRequestException("Số tiền phải là số nguyên từ 0 đến 100.000.000 (VNĐ)");
+                    }
+                }
+                case ORDER_AUTO_CANCEL_HOURS -> {
+                    int hours = Integer.parseInt(value.trim());
+                    if (hours < 0 || hours > 720) {
+                        throw new BadRequestException("Số giờ tự hủy đơn phải từ 0 (tắt) đến 720");
+                    }
+                }
                 case FEE_ENABLED, "post_require_approval" -> {
                     if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
                         throw new BadRequestException("Giá trị phải là true hoặc false");
-                    }
-                }
-                case FEE_PAYER -> {
-                    String v = value.toUpperCase(Locale.ROOT);
-                    if (!v.equals("SELLER") && !v.equals("BUYER") && !v.equals("SPLIT")) {
-                        throw new BadRequestException("Bên chịu phí chỉ có thể là SELLER, BUYER hoặc SPLIT");
                     }
                 }
                 default -> { /* setting văn bản tự do */ }
@@ -363,7 +435,7 @@ public class PlatformSettingService {
                 .minFee(getMinFee())
                 .maxFee(getMaxFee())
                 .roundStep(getRoundStep())
-                .feePayer(getFeePayer())
+                .feePayer(FEE_PAYER_SELLER)
                 .feeEnabled(isFeeEnabled())
                 .recentTransactions(txPage.getContent())
                 .transactionsPage(txPage)
@@ -384,6 +456,9 @@ public class PlatformSettingService {
                 .platformFeeAmount((BigDecimal) r[7])
                 .sellerReceiveAmount((BigDecimal) r[8])
                 .createdAt(DisplayFormat.dateTime((LocalDateTime) r[9]))
+                .refunded(Boolean.TRUE.equals(r[10]))
+                .orderCode((String) r[11])
+                .paymentMethod(r[12] != null ? r[12].toString() : "CASH")
                 .build();
     }
 }

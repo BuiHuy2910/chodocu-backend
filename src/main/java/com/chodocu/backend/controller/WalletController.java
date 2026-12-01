@@ -16,6 +16,10 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Ví của người dùng: chỉ nạp tiền VietQR và xem số dư / lịch sử. Ví dùng để đủ điều kiện đăng tin bán
+ * và trả phí sàn của người bán; không thanh toán đơn hàng và không rút tiền về ngân hàng.
+ */
 @RestController
 @RequestMapping("/api/wallet")
 @RequiredArgsConstructor

@@ -10,12 +10,38 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long> {
+
+    /** Chỉ lấy id sản phẩm (không nạp entity) để khóa sản phẩm TRƯỚC khi đọc đơn. */
+    @Query("SELECT o.product.id FROM OrderRequest o WHERE o.id = :orderId")
+    Optional<Long> findProductIdById(@Param("orderId") Long orderId);
+
+    /** Id các đơn ở 1 trạng thái tạo trước mốc thời gian (dùng cho job tự hủy đơn quá hạn). */
+    @Query("SELECT o.id FROM OrderRequest o WHERE o.status = :status AND o.createdAt < :before ORDER BY o.createdAt ASC")
+    List<Long> findIdsByStatusCreatedBefore(
+            @Param("status") OrderStatus status,
+            @Param("before") LocalDateTime before,
+            Pageable limit
+    );
+
+    @EntityGraph(attributePaths = {
+            "buyer", "buyer.university",
+            "seller", "seller.university",
+            "product", "product.category", "product.university", "product.seller", "product.seller.university"
+    })
+    List<OrderRequest> findByProductIdAndStatusInOrderByIdAsc(Long productId, Collection<OrderStatus> statuses);
+
+    /** Phí sàn người bán đang bị giữ ở các đơn đã chấp nhận (chưa hoàn tất / hủy). */
+    @Query("SELECT COALESCE(SUM(o.platformFeeAmount), 0) FROM OrderRequest o "
+            + "WHERE o.seller.id = :userId AND o.paymentStatus = 'FEE_HELD'")
+    BigDecimal sumFeeHeldBySeller(@Param("userId") Long userId);
 
     @EntityGraph(attributePaths = {
             "buyer", "buyer.university",

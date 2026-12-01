@@ -88,7 +88,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             "(SELECT COUNT(*) FROM order_requests WHERE status = 'COMPLETED'), " +
             "(SELECT COALESCE(SUM(offered_price), 0) FROM order_requests WHERE status IN ('COMPLETED', 'ACCEPTED')), " +
             "(SELECT COUNT(*) FROM reports WHERE status = 'PENDING'), " +
-            "(SELECT COALESCE(SUM(platform_fee_amount), 0) FROM transactions), " +
+            "(SELECT COALESCE(SUM(platform_fee_amount), 0) FROM transactions WHERE refunded = false), " +
             "(SELECT COALESCE(CAST(json_agg(json_build_array(name, cnt)) AS text), '[]') FROM (" +
             "  SELECT c.name AS name, COUNT(p.id) AS cnt FROM products p JOIN categories c ON c.id = p.category_id GROUP BY c.name ORDER BY cnt DESC" +
             ") cat_sub), " +

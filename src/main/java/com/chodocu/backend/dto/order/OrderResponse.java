@@ -26,12 +26,19 @@ public class OrderResponse {
     private String sellerNote;
     private String status;
     private String statusLabel;
+    /** Luôn "CASH": người mua thanh toán trực tiếp cho người bán. */
     private String paymentMethod;
+    /** Trạng thái phí sàn: PENDING_PAYMENT | FEE_HELD | COMPLETED | WAIVED | FEE_RELEASED | CANCELLED (dữ liệu cũ: PENDING). */
     private String paymentStatus;
+    /** Nhãn tiếng Việt của paymentStatus, ví dụ "Đã giữ phí sàn", "Miễn phí sàn". */
+    private String paymentStatusLabel;
+    /** Luôn "SELLER": phí sàn do người bán chịu. */
     private String feePayer;
     private BigDecimal platformFeeRate;
     private BigDecimal platformFeeAmount;
+    /** Người bán thực nhận = offeredPrice - platformFeeAmount. */
     private BigDecimal finalSellerAmount;
+    /** Người mua trả trực tiếp cho người bán = offeredPrice. */
     private BigDecimal finalBuyerAmount;
     private String cancelReason;
     private String disputeReason;

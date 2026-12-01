@@ -1,6 +1,10 @@
 -- =================================================================================
 -- PASSUNI / CHỢ ĐỒ CŨ — MIGRATION VÍ TIỀN & NẠP TIỀN VIETQR (MB 8603042005)
 -- Chạy trực tiếp trên Supabase SQL Editor (idempotent, chạy lại không lỗi)
+--
+-- LƯU Ý: thanh toán bằng ví (WALLET / Escrow) trong file này ĐÃ BỎ ở wallet_v3_direct_payment_migration.sql
+-- (người mua thanh toán trực tiếp cho người bán, sàn không giữ tiền hộ). Thứ tự: file này -> v2 -> v3.
+-- Không chạy lại file này sau v3 (nó nới lại ràng buộc payment_method cho phép WALLET).
 -- =================================================================================
 
 -- 1. Bổ sung phương thức thanh toán trên đơn hàng: CASH (tiền mặt) | WALLET (ví giữ tiền Escrow)

@@ -81,6 +81,7 @@ public class AdminService {
     private final NotificationService notificationService;
     private final AdminStatsCache adminStatsCache;
     private final ObjectMapper objectMapper;
+    private final OrderService orderService;
 
     // ----------------------------------------------------------------
     // Thống kê — Gộp toàn bộ vào 1 câu SQL duy nhất + cache RAM 15 giây
@@ -355,6 +356,7 @@ public class AdminService {
     @Transactional
     public ProductResponse rejectProduct(Long productId, String reason, String adminEmail) {
         String cleanReason = requireReason(reason);
+        orderService.lockProduct(productId);
         Product product = findProduct(productId);
         if (!REJECTABLE.contains(product.getStatus())) {
             throw new BadRequestException("Không thể từ chối tin ở trạng thái hiện tại");
@@ -384,10 +386,13 @@ public class AdminService {
         String cleanReason = requireReason(reason);
         User admin = findUserByEmail(adminEmail);
         Set<Long> uniqueIds = new LinkedHashSet<>(ids);
+        // Khóa theo thứ tự id tăng dần TRƯỚC khi đọc tin (tránh deadlock và đọc trạng thái cũ)
+        uniqueIds.stream().filter(java.util.Objects::nonNull).sorted().forEach(orderService::lockProduct);
 
         int processed = 0;
         for (Product product : productRepository.findWithDetailsAllByIdIn(uniqueIds)) {
-            if (REJECTABLE.contains(product.getStatus())) {
+            // Tin đang có đơn đã chốt / tranh chấp: bỏ qua (tính vào skipped) thay vì làm hỏng cả lô
+            if (REJECTABLE.contains(product.getStatus()) && !orderService.hasActiveDeal(product.getId())) {
                 reject(product, cleanReason, admin);
                 processed++;
             }
@@ -531,10 +536,13 @@ public class AdminService {
     }
 
     private Product reject(Product product, String reason, User admin) {
+        orderService.assertNoActiveDeal(product.getId());
         ProductStatus from = product.getStatus();
         product.setStatus(ProductStatus.REJECTED);
         product.setRejectReason(reason);
         Product saved = productRepository.save(product);
+        // Tin bị gỡ: các đơn đang chờ duyệt tự bị từ chối (đơn chờ duyệt chưa giữ phí sàn nên không có tiền phải trả lại)
+        orderService.closePendingOrders(saved.getId(), "Tin đăng đã bị quản trị viên gỡ", admin);
         adminStatsCache.invalidate();
 
         logModeration(saved, admin, "REJECT", from, ProductStatus.REJECTED, reason);

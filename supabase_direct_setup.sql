@@ -13,10 +13,20 @@
 --   * Mọi hàm api_* trả về jsonb, khoá JSON dạng snake_case.
 --   * Lỗi nghiệp vụ: message là câu tiếng Việt cho người dùng, hint là mã lỗi để app xử lý:
 --     INVALID_SESSION, WRONG_CREDENTIALS, ACCOUNT_LOCKED, EMAIL_EXISTS, VALIDATION,
---     NOT_FOUND, FORBIDDEN, CONFLICT.
+--     NOT_FOUND, FORBIDDEN, CONFLICT, INSUFFICIENT_BALANCE.
 --   * Cột thời gian trong DB lưu giờ UTC; JSON trả ra dạng ISO-8601 có hậu tố Z.
 --     Riêng giờ hẹn (meetup_time) là chuỗi "yyyy-MM-ddTHH:mm" theo giờ Việt Nam.
 --   * Các hàm bắt đầu bằng dấu gạch dưới (_xxx) là hàm nội bộ, app không gọi được.
+--   * TIỀN: sàn chỉ là trung gian thu phí, KHÔNG giữ tiền hộ. Người mua thanh toán trực tiếp cho người bán
+--     (tiền mặt / chuyển khoản), mọi đơn là CASH, phí sàn luôn do người bán chịu. Chế độ gọi thẳng KHÔNG có ví:
+--     giữ / trừ / trả phí sàn trong ví người bán chỉ chạy qua backend. Các hàm ở đây từ chối thao tác đó và
+--     yêu cầu cập nhật app, để không ai dùng khoá publishable đi vòng qua luật ví:
+--       - đăng / gửi lại tin bán cần số dư ví khả dụng >= min_wallet_balance_to_post (mặc định 50.000 đ);
+--       - không xử lý đơn đang giữ phí sàn (FEE_HELD);
+--       - không chấp nhận / hoàn tất đơn có phí sàn (cần giữ / trừ phí trong ví người bán);
+--       - đơn phí 0 đ: trạng thái thanh toán WAIVED (giống backend); không đổi trạng thái tin đang có đơn đã chốt.
+--     Khoá theo sản phẩm dùng chung với backend: pg_advisory_xact_lock(7301, product_id).
+--   * Nâng cấp từ bản ví cũ: chạy wallet_v3_direct_payment_migration.sql TRƯỚC rồi mới chạy lại file này.
 -- =================================================================================
 
 create schema if not exists extensions;
@@ -126,9 +136,10 @@ as $$
 $$;
 
 -- Kiểm tra giờ hẹn "yyyy-MM-ddTHH:mm" (giờ Việt Nam): phải ở tương lai và trong vòng 30 ngày
+-- (VOLATILE vì gọi _fail để báo lỗi)
 create or replace function _check_meetup_time(p_value text)
 returns timestamp
-language plpgsql stable
+language plpgsql
 set search_path = public, extensions
 as $$
 declare
@@ -188,6 +199,66 @@ returns text
 language sql stable
 set search_path = public, extensions
 as $$ select case when _setting_bool('post_require_approval', true) then 'PENDING' else 'APPROVED' end $$;
+
+-- Số tiền dạng "50.000 đ" (0 vẫn ghi "0 đ") — dùng cho số dư ví
+create or replace function _money_text(p_amount numeric)
+returns text
+language sql stable
+set search_path = public, extensions
+as $$ select replace(to_char(coalesce(p_amount, 0), 'FM999,999,999,990'), ',', '.') || ' đ' $$;
+
+-- Số dư ví tối thiểu để đăng bài bán, giống PlatformSettingService.getMinWalletBalanceToPost():
+-- thiếu / sai định dạng -> 50.000; số âm -> 0 (= tắt quy định)
+create or replace function _min_balance_to_post()
+returns numeric
+language sql stable
+set search_path = public, extensions
+as $$
+    select case
+        when s.v is null or s.v !~ '^-?\d+(\.\d+)?$' then 50000
+        else greatest(round(s.v::numeric), 0)
+    end
+    from (select _setting('min_wallet_balance_to_post') as v) s
+$$;
+
+-- Đăng bài BÁN cần số dư ví KHẢ DỤNG tối thiểu (phí sàn đang giữ không tính).
+-- Admin / kiểm duyệt viên được miễn. Giống WalletService.requireBalanceToPost() bên backend.
+create or replace function _require_balance_to_post(p_user_id bigint)
+returns void
+language plpgsql
+set search_path = public, extensions
+as $$
+declare
+    v_min     numeric := _min_balance_to_post();
+    v_balance numeric;
+begin
+    if v_min <= 0 or exists (select 1 from users where id = p_user_id and role in ('ADMIN', 'MODERATOR')) then
+        return;
+    end if;
+    select balance into v_balance from wallets where user_id = p_user_id;   -- chưa có ví = 0 đ
+    v_balance := coalesce(v_balance, 0);
+    if v_balance < v_min then
+        perform _fail('INSUFFICIENT_BALANCE', 'Để đăng bài bán, ví của bạn cần có tối thiểu ' || _money_text(v_min)
+            || ' (số dư khả dụng hiện tại: ' || _money_text(v_balance)
+            || '). Vui lòng nạp thêm tiền vào ví rồi đăng lại.');
+    end if;
+end;
+$$;
+
+-- Khoá theo sản phẩm, DÙNG CHUNG khoá với backend (DbLocks.PRODUCT_ORDERS = 7301): đặt / duyệt / huỷ /
+-- hoàn tất đơn và đổi trạng thái / xoá tin của cùng một sản phẩm, dù từ app gọi thẳng hay từ backend,
+-- đều xếp hàng chờ nhau. Luôn gọi TRƯỚC khi khoá / đọc dòng đơn và dòng tin. Tự nhả khi hết transaction.
+create or replace function _lock_product_orders(p_product_id bigint)
+returns void
+language plpgsql
+set search_path = public, extensions
+as $$
+begin
+    if p_product_id is not null then
+        perform pg_advisory_xact_lock(7301, p_product_id::int);
+    end if;
+end;
+$$;
 
 -- =================================================================================
 -- 4. PHIÊN ĐĂNG NHẬP
@@ -345,6 +416,8 @@ as $$
 $$;
 
 -- <order>: một đơn đặt mua. Số điện thoại chỉ hiện khi đơn đã chốt hẹn (để liên hệ khi gặp).
+-- Tiền giống OrderResponse bên backend: thanh toán trực tiếp (CASH), phí sàn do người bán chịu,
+-- người mua trả đúng giá, người bán thực nhận = giá - phí sàn.
 create or replace function _order_json(p_order_id bigint)
 returns jsonb
 language sql stable
@@ -361,12 +434,13 @@ as $$
         'seller_note', o.seller_note,
         'cancel_reason', o.cancel_reason,
         'dispute_reason', o.dispute_reason,
+        'payment_method', 'CASH',
         'payment_status', o.payment_status,
-        'fee_payer', o.fee_payer,
+        'fee_payer', 'SELLER',
         'platform_fee_rate', o.platform_fee_rate,
         'platform_fee_amount', o.platform_fee_amount,
-        'final_seller_amount', o.final_seller_amount,
-        'final_buyer_amount', o.final_buyer_amount,
+        'final_seller_amount', greatest(o.offered_price - coalesce(o.platform_fee_amount, 0), 0),
+        'final_buyer_amount', o.offered_price,
         'created_at', _iso(o.created_at),
         'updated_at', _iso(o.updated_at),
         'completed_at', _iso(o.completed_at),
@@ -428,6 +502,7 @@ $$;
 
 -- <fee>: tính phí sàn cho một số tiền, giống PlatformSettingService.calculate() bên backend Java.
 -- Thứ tự: bậc phí khớp số tiền (priority cao nhất) -> % cơ bản -> làm tròn theo bước -> min / max.
+-- Phí luôn do NGƯỜI BÁN chịu: người mua trả đúng giá, người bán thực nhận = giá - phí.
 create or replace function _calc_fee(p_amount numeric)
 returns jsonb
 language plpgsql stable
@@ -436,16 +511,12 @@ as $$
 declare
     v_amount  numeric := greatest(coalesce(p_amount, 0), 0);
     v_enabled boolean := _setting_bool('fee_enabled', true);
-    v_payer   text    := upper(coalesce(_setting('fee_payer'), 'SELLER'));
     v_step    numeric := coalesce(_setting('fee_round_step')::numeric, 1000);
     v_min     numeric := coalesce(_setting('min_platform_fee')::numeric, 2000);
     v_max     numeric := coalesce(_setting('max_platform_fee')::numeric, 50000);
     v_tier    platform_fee_tiers%rowtype;
     v_rate    numeric;
     v_fee     numeric := 0;
-    v_half    numeric;
-    v_seller  numeric := v_amount;
-    v_buyer   numeric := v_amount;
 begin
     select * into v_tier
     from platform_fee_tiers t
@@ -469,25 +540,15 @@ begin
         if v_fee > v_amount then v_fee := v_amount; end if;   -- không thu quá giá trị đơn
     end if;
 
-    if v_payer = 'BUYER' then
-        v_buyer := v_amount + v_fee;
-    elsif v_payer = 'SPLIT' then
-        v_half := round(v_fee / 2);
-        v_seller := v_amount - v_half;
-        v_buyer := v_amount + (v_fee - v_half);
-    else
-        v_seller := v_amount - v_fee;   -- mặc định người bán chịu phí
-    end if;
-
     return jsonb_build_object(
         'order_amount', v_amount,
         'fee_enabled', v_enabled,
         'fee_rate', v_rate,
         'fee_rate_percent', trim_scale(v_rate * 100)::text,
         'platform_fee_amount', v_fee,
-        'seller_receive_amount', v_seller,
-        'buyer_pay_amount', v_buyer,
-        'fee_payer', v_payer,
+        'seller_receive_amount', v_amount - v_fee,
+        'buyer_pay_amount', v_amount,
+        'fee_payer', 'SELLER',
         'applied_tier_name', coalesce(v_tier.name, 'Tỷ lệ cơ bản'),
         'applied_tier_id', v_tier.id          -- chỉ dùng nội bộ khi tạo đơn
     );
@@ -498,7 +559,7 @@ $$;
 -- 6. HÀM NỘI BỘ CHO TIN ĐĂNG, ĐƠN, CHAT, THÔNG BÁO
 -- =================================================================================
 
--- Kiểm tra dữ liệu form đăng / sửa tin
+-- Kiểm tra dữ liệu form đăng / sửa tin (VOLATILE vì gọi _fail để báo lỗi)
 create or replace function _validate_product(
     p_title text,
     p_description text,
@@ -514,7 +575,7 @@ create or replace function _validate_product(
     p_image_urls text[]
 )
 returns void
-language plpgsql stable
+language plpgsql
 set search_path = public, extensions
 as $$
 declare
@@ -600,7 +661,10 @@ as $$
     values (p_sender_id, p_receiver_id, p_product_id, left(p_content, 1000), 'SYSTEM', false, _utc_now());
 $$;
 
--- Từ chối tự động mọi yêu cầu mua còn chờ của một tin (khi đã chốt với người khác / đã bán)
+-- Từ chối tự động mọi yêu cầu mua còn chờ của một tin (khi đã chốt với người khác / đã bán).
+-- Đơn chờ duyệt chưa giữ phí sàn nên không có tiền phải trả lại: trạng thái thanh toán CANCELLED
+-- (giống OrderService.closePendingOrders() bên backend).
+-- Người gọi phải giữ khoá _lock_product_orders(p_product_id).
 create or replace function _reject_pending_orders(
     p_product_id bigint, p_keep_order_id bigint, p_seller_id bigint, p_reason text)
 returns void
@@ -621,7 +685,8 @@ begin
         for update
     loop
         update order_requests
-        set status = 'REJECTED', cancel_reason = p_reason, status_updated_by = p_seller_id, updated_at = _utc_now()
+        set status = 'REJECTED', payment_status = 'CANCELLED', cancel_reason = p_reason,
+            status_updated_by = p_seller_id, updated_at = _utc_now()
         where id = v_order.id;
 
         perform _system_message(p_seller_id, v_order.buyer_id, p_product_id,
@@ -967,6 +1032,10 @@ begin
     perform _validate_product(p_title, p_description, p_price, p_original_price, v_is_free, p_condition,
                               p_condition_note, p_pass_reason, p_category_id, p_university_id,
                               p_pickup_spot, p_image_urls);
+    -- Đăng bài BÁN cần đủ số dư ví tối thiểu (tặng miễn phí thì không cần)
+    if not v_is_free then
+        perform _require_balance_to_post(v_user_id);
+    end if;
 
     insert into products (title, description, price, original_price, is_free, is_urgent, item_condition,
                           condition_note, pass_reason, pickup_spot, status, view_count, favorite_count,
@@ -1034,6 +1103,10 @@ begin
     perform _validate_product(p_title, p_description, p_price, p_original_price, v_is_free, p_condition,
                               p_condition_note, p_pass_reason, p_category_id, p_university_id,
                               p_pickup_spot, p_image_urls);
+    -- Gửi lại tin bị từ chối, hoặc đổi tin tặng miễn phí thành tin bán = đăng bài bán mới -> cần đủ số dư ví
+    if not v_is_free and (v_product.status = 'REJECTED' or coalesce(v_product.is_free, false)) then
+        perform _require_balance_to_post(v_user_id);
+    end if;
 
     update products
     set title = trim(p_title),
@@ -1070,10 +1143,13 @@ security definer
 set search_path = public, extensions
 as $$
 declare
-    v_user_id bigint := _session_user(p_token);
-    v_target  text := upper(trim(coalesce(p_status, '')));
-    v_product products%rowtype;
+    v_user_id     bigint := _session_user(p_token);
+    v_target      text := upper(trim(coalesce(p_status, '')));
+    v_product     products%rowtype;
+    v_deal_code   text;
+    v_deal_status text;
 begin
+    perform _lock_product_orders(p_product_id);
     select * into v_product from products where id = p_product_id for update;
     if v_product.id is null then
         perform _fail('NOT_FOUND', 'Không tìm thấy tin đăng.');
@@ -1089,6 +1165,19 @@ begin
         perform _fail('CONFLICT', 'Không thể đổi trạng thái tin lúc này. Hãy tải lại trang và thử lại.');
     end if;
 
+    -- Tin đang có đơn đã chốt / đang khiếu nại: phải hoàn tất hoặc huỷ đơn trước
+    -- (tránh né phí sàn / kẹt phí sàn đang giữ trong ví người bán), giống OrderService.assertNoActiveDeal()
+    select coalesce(o.order_code, '#' || o.id), o.status into v_deal_code, v_deal_status
+    from order_requests o
+    where o.product_id = v_product.id and o.status in ('ACCEPTED', 'DISPUTED')
+    order by o.id
+    limit 1;
+    if v_deal_code is not null then
+        perform _fail('CONFLICT', 'Tin đang có đơn ' || v_deal_code
+            || case when v_deal_status = 'DISPUTED' then ' (đang khiếu nại)' else ' (đã chốt hẹn)' end
+            || '. Hãy hoàn tất hoặc huỷ đơn này trước khi đổi trạng thái tin.');
+    end if;
+
     -- Tin bị quản trị viên ẩn thì chủ tin không tự hiện lại được
     if v_target = 'APPROVED' and (
         select l.action from moderation_logs l
@@ -1100,8 +1189,9 @@ begin
 
     update products set status = v_target, updated_at = _utc_now() where id = v_product.id;
 
-    -- Đã bán: các yêu cầu mua còn chờ tự động bị từ chối
+    -- Đã bán: tính 1 giao dịch cho người bán (giống backend); các yêu cầu mua còn chờ tự động bị từ chối
     if v_target = 'SOLD' then
+        update users set completed_deals = coalesce(completed_deals, 0) + 1 where id = v_product.seller_id;
         perform _reject_pending_orders(v_product.id, null, v_user_id, 'Người bán đã đánh dấu món đồ là đã bán.');
     end if;
     return _product_json(v_product.id, v_user_id);
@@ -1119,6 +1209,8 @@ declare
     v_user_id bigint := _session_user(p_token);
     v_seller  bigint;
 begin
+    -- Khoá trước khi kiểm tra: tránh vừa kiểm tra xong thì có người đặt đơn (đơn bị xoá theo tin)
+    perform _lock_product_orders(p_product_id);
     select seller_id into v_seller from products where id = p_product_id for update;
     if v_seller is null then
         perform _fail('NOT_FOUND', 'Không tìm thấy tin đăng.');
@@ -1283,7 +1375,8 @@ declare
     v_order_id   bigint;
     v_buyer_name text;
 begin
-    -- Khoá dòng tin để hai yêu cầu cùng lúc không tạo đơn trùng
+    -- Khoá theo sản phẩm (chung với backend) rồi khoá dòng tin để hai yêu cầu cùng lúc không tạo đơn trùng
+    perform _lock_product_orders(p_product_id);
     select * into v_product from products where id = p_product_id for update;
     if v_product.id is null then
         perform _fail('NOT_FOUND', 'Không tìm thấy tin đăng.');
@@ -1315,20 +1408,24 @@ begin
         perform _fail('VALIDATION', 'Lời nhắn tối đa 500 ký tự.');
     end if;
 
-    -- Phí sàn chốt tại thời điểm tạo đơn
+    -- Phí sàn chốt tại thời điểm tạo đơn, luôn do người bán chịu. Người mua thanh toán trực tiếp cho người bán
+    -- (CASH); đơn phí 0 đ không có gì phải thu -> WAIVED, giống OrderService.createOrderRequest() bên backend.
     v_fee := _calc_fee(v_price);
     insert into order_requests (product_id, buyer_id, seller_id, offered_price, meetup_location, meetup_time,
                                 buyer_note, status, platform_fee_rate, platform_fee_amount, final_seller_amount,
-                                final_buyer_amount, fee_payer, fee_tier_id, payment_status, created_at, updated_at)
+                                final_buyer_amount, fee_payer, fee_tier_id, payment_method, payment_status,
+                                created_at, updated_at)
     values (v_product.id, v_buyer_id, v_product.seller_id, v_price, v_location, trim(p_meetup_time),
             v_note, 'PENDING',
             (v_fee ->> 'fee_rate')::numeric,
             (v_fee ->> 'platform_fee_amount')::numeric,
             (v_fee ->> 'seller_receive_amount')::numeric,
             (v_fee ->> 'buyer_pay_amount')::numeric,
-            v_fee ->> 'fee_payer',
+            'SELLER',
             (v_fee ->> 'applied_tier_id')::bigint,
-            'PENDING_PAYMENT', _utc_now(), _utc_now())
+            'CASH',
+            case when (v_fee ->> 'platform_fee_amount')::numeric > 0 then 'PENDING_PAYMENT' else 'WAIVED' end,
+            _utc_now(), _utc_now())
     returning id into v_order_id;
     update order_requests set order_code = 'PD' || lpad(v_order_id::text, 6, '0') where id = v_order_id;
 
@@ -1390,11 +1487,16 @@ declare
     v_reason      text := nullif(trim(coalesce(p_reason, '')), '');
     v_order       order_requests%rowtype;
     v_product     products%rowtype;
+    v_product_id  bigint;
     v_is_buyer    boolean;
     v_partner_id  bigint;
     v_meetup      text;
     v_with_reason text := '';
+    v_has_fee     boolean;
 begin
+    -- Khoá theo sản phẩm TRƯỚC (chung với backend), rồi mới khoá và đọc lại đơn
+    select product_id into v_product_id from order_requests where id = p_order_id;
+    perform _lock_product_orders(v_product_id);
     select * into v_order from order_requests where id = p_order_id for update;
     if v_order.id is null then
         perform _fail('NOT_FOUND', 'Không tìm thấy đơn.');
@@ -1405,6 +1507,13 @@ begin
     if char_length(coalesce(v_reason, '')) > 500 then
         perform _fail('VALIDATION', 'Lý do tối đa 500 ký tự.');
     end if;
+    -- Đơn đang giữ phí sàn trong ví người bán: hủy / hoàn tất phải trả lại / trừ phí -> chỉ backend xử lý được
+    if v_order.payment_status = 'FEE_HELD' then
+        perform _fail('CONFLICT', 'Đơn ' || coalesce(v_order.order_code, '#' || v_order.id)
+            || ' đang giữ phí sàn trong ví người bán. Vui lòng cập nhật ứng dụng Chợ Đồ Cũ lên bản mới nhất '
+            || 'để xử lý đơn này.');
+    end if;
+    v_has_fee := coalesce(v_order.platform_fee_amount, 0) > 0;
 
     select * into v_product from products where id = v_order.product_id for update;
     v_is_buyer := v_user_id = v_order.buyer_id;
@@ -1424,9 +1533,17 @@ begin
         if v_product.status not in ('APPROVED', 'HIDDEN') then
             perform _fail('CONFLICT', 'Tin chưa sẵn sàng để chốt (đang chờ duyệt, đang giao dịch hoặc đã bán).');
         end if;
+        -- Đơn tiền mặt có phí sàn: phải giữ trước toàn bộ phí trong ví người bán -> chỉ làm qua backend
+        if v_has_fee then
+            perform _fail('CONFLICT', 'Chấp nhận đơn có phí sàn cần giữ trước phí '
+                || _money_text(v_order.platform_fee_amount) || ' trong ví của bạn. Vui lòng cập nhật '
+                || 'ứng dụng Chợ Đồ Cũ lên bản mới nhất để chấp nhận đơn.');
+        end if;
 
+        -- Phí 0 đ: không giữ gì trong ví -> WAIVED (giống backend)
         update order_requests
-        set status = 'ACCEPTED', confirmed_at = _utc_now(), status_updated_by = v_user_id, updated_at = _utc_now()
+        set status = 'ACCEPTED', payment_status = 'WAIVED', confirmed_at = _utc_now(),
+            status_updated_by = v_user_id, updated_at = _utc_now()
         where id = v_order.id;
         update products set status = 'IN_TRANSACTION', updated_at = _utc_now() where id = v_product.id;
 
@@ -1449,9 +1566,15 @@ begin
         if v_order.status not in ('PENDING', 'ACCEPTED', 'DISPUTED') then
             perform _fail('CONFLICT', 'Đơn này đã kết thúc.');
         end if;
+        -- Đơn đang khiếu nại chỉ ban quản trị xử lý (giống backend)
+        if v_order.status = 'DISPUTED' then
+            perform _fail('CONFLICT', 'Đơn đang được ban quản trị xử lý khiếu nại nên không thể tự huỷ / từ chối.');
+        end if;
 
+        -- Không có phí sàn nào đang giữ (đơn FEE_HELD đã bị chặn ở trên) -> chỉ cần đánh dấu CANCELLED
         update order_requests
         set status = case when v_action = 'REJECT' then 'REJECTED' else 'CANCELLED' end,
+            payment_status = 'CANCELLED',
             cancel_reason = v_reason, status_updated_by = v_user_id, updated_at = _utc_now()
         where id = v_order.id;
 
@@ -1476,21 +1599,28 @@ begin
         if v_order.status <> 'ACCEPTED' then
             perform _fail('CONFLICT', 'Chỉ hoàn tất được đơn đã chốt hẹn.');
         end if;
+        -- Hoàn tất đơn có phí sàn = trừ phí ví người bán và cộng ví doanh thu sàn -> chỉ làm qua backend
+        if v_has_fee then
+            perform _fail('CONFLICT', 'Hoàn tất đơn có phí sàn cần trừ phí '
+                || _money_text(v_order.platform_fee_amount) || ' trong ví người bán. Vui lòng cập nhật '
+                || 'ứng dụng Chợ Đồ Cũ lên bản mới nhất để hoàn tất đơn.');
+        end if;
 
+        -- Phí 0 đ: không thu gì -> WAIVED (giống backend); người mua đã trả trực tiếp đủ giá cho người bán
         update order_requests
-        set status = 'COMPLETED', completed_at = _utc_now(), payment_status = 'COMPLETED',
+        set status = 'COMPLETED', completed_at = _utc_now(), payment_status = 'WAIVED',
             status_updated_by = v_user_id, updated_at = _utc_now()
         where id = v_order.id;
         update products set status = 'SOLD', updated_at = _utc_now() where id = v_product.id;
-        update users set completed_deals = coalesce(completed_deals, 0) + 1
-        where id in (v_order.buyer_id, v_order.seller_id);
+        -- Giống backend: chỉ tính 1 giao dịch thành công cho người bán
+        update users set completed_deals = coalesce(completed_deals, 0) + 1 where id = v_order.seller_id;
 
-        -- Ghi nhận giao dịch để tính doanh thu phí sàn (trang admin)
+        -- Ghi nhận giao dịch để tính doanh thu phí sàn (trang admin): người bán thực nhận = giá - phí đã thu
         insert into transactions (order_id, buyer_id, seller_id, product_id, transaction_amount,
                                   platform_fee_rate, platform_fee_amount, seller_receive_amount, created_at)
         select v_order.id, v_order.buyer_id, v_order.seller_id, v_order.product_id, v_order.offered_price,
                coalesce(v_order.platform_fee_rate, 0), coalesce(v_order.platform_fee_amount, 0),
-               coalesce(v_order.final_seller_amount, v_order.offered_price), _utc_now()
+               v_order.offered_price - coalesce(v_order.platform_fee_amount, 0), _utc_now()
         where not exists (select 1 from transactions where order_id = v_order.id);
 
         perform _system_message(v_user_id, v_partner_id, v_product.id,

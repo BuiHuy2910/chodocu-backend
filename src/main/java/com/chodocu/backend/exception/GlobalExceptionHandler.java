@@ -2,6 +2,7 @@ package com.chodocu.backend.exception;
 
 import com.chodocu.backend.dto.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -104,6 +105,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<ApiResponse<Object>> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex) {
         return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Định dạng dữ liệu gửi lên không được hỗ trợ");
+    }
+
+    /**
+     * Tranh chấp khóa (deadlock, hết thời gian chờ khóa, xung đột phiên bản): giao dịch đã rollback toàn bộ,
+     * người dùng chỉ cần thử lại. Bao gồm PessimisticLockingFailureException và OptimisticLockingFailureException.
+     */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ApiResponse<Object>> handleConcurrency(ConcurrencyFailureException ex) {
+        log.warn("Xung đột đồng thời: {}", ex.getMostSpecificCause().getMessage());
+        return error(HttpStatus.CONFLICT, "Dữ liệu đang được xử lý bởi một yêu cầu khác, vui lòng thử lại.");
     }
 
     /** Vi phạm ràng buộc DB (trùng dữ liệu, khóa ngoại...). */
