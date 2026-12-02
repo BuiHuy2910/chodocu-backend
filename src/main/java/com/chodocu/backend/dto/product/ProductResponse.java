@@ -25,6 +25,7 @@ public class ProductResponse {
     private String conditionLabel;
     private String conditionNote;
     private String passReason;
+    /** Địa điểm giao dịch cụ thể do người bán tự nhập (có thể null). */
     private String pickupSpot;
     private String status;
     private String rejectReason;
@@ -34,9 +35,11 @@ public class ProductResponse {
     private Long categoryId;
     private String categoryName;
     private String categoryIcon;
-    private Long universityId;
-    private String universityName;
-    private String universityShortName;
+    /** Khu vực của tin (có thể null với tin cũ chưa có khu vực). */
+    private Long provinceId;
+    private String provinceName;
+    private Long wardId;
+    private String wardName;
     private UserSummaryDto seller;
     private List<String> imageUrls;
     private String createdAt;

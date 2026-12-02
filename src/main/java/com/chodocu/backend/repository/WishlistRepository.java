@@ -15,7 +15,8 @@ import java.util.Set;
 @Repository
 public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 
-    @EntityGraph(attributePaths = {"product", "product.category", "product.university", "product.seller", "product.seller.university"})
+    @EntityGraph(attributePaths = {"product", "product.category", "product.province", "product.ward",
+            "product.seller", "product.seller.province", "product.seller.ward"})
     List<Wishlist> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     Optional<Wishlist> findByUserIdAndProductId(Long userId, Long productId);

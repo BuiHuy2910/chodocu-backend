@@ -35,23 +35,22 @@ public interface WalletRepository extends JpaRepository<Wallet, Long> {
 
     /**
      * Danh sách ví cho admin: mọi tài khoản (kể cả chưa phát sinh ví), tổng tiền lớn trước.
-     * Cột: id, fullName, email, phone, role, active, universityShortName, balance, lockedBalance, walletUpdatedAt.
+     * Cột: id, fullName, email, phone, role, active, provinceName, wardName, balance, lockedBalance, walletUpdatedAt
+     * (vị trí 0..10, được WalletService.toAdminWalletRow đọc theo đúng thứ tự này).
      */
-    @Query(value = "SELECT u.id, u.fullName, u.email, u.phone, u.role, u.active, un.shortName, "
+    @Query(value = "SELECT u.id, u.fullName, u.email, u.phone, u.role, u.active, pv.name, wd.name, "
             + "w.balance, w.lockedBalance, w.updatedAt "
-            + "FROM User u LEFT JOIN u.university un LEFT JOIN Wallet w ON w.user.id = u.id "
+            + "FROM User u LEFT JOIN u.province pv LEFT JOIN u.ward wd LEFT JOIN Wallet w ON w.user.id = u.id "
             + "WHERE (:keyword = '' OR (:exactId IS NOT NULL AND u.id = :exactId) "
             + "OR LOWER(u.fullName) LIKE CONCAT('%', :keyword, '%') "
             + "OR LOWER(u.email) LIKE CONCAT('%', :keyword, '%') "
-            + "OR LOWER(COALESCE(u.phone, '')) LIKE CONCAT('%', :keyword, '%') "
-            + "OR LOWER(COALESCE(u.studentId, '')) LIKE CONCAT('%', :keyword, '%')) "
+            + "OR LOWER(COALESCE(u.phone, '')) LIKE CONCAT('%', :keyword, '%')) "
             + "ORDER BY (COALESCE(w.balance, 0) + COALESCE(w.lockedBalance, 0)) DESC, u.id DESC",
             countQuery = "SELECT COUNT(u) FROM User u "
                     + "WHERE (:keyword = '' OR (:exactId IS NOT NULL AND u.id = :exactId) "
                     + "OR LOWER(u.fullName) LIKE CONCAT('%', :keyword, '%') "
                     + "OR LOWER(u.email) LIKE CONCAT('%', :keyword, '%') "
-                    + "OR LOWER(COALESCE(u.phone, '')) LIKE CONCAT('%', :keyword, '%') "
-                    + "OR LOWER(COALESCE(u.studentId, '')) LIKE CONCAT('%', :keyword, '%'))")
+                    + "OR LOWER(COALESCE(u.phone, '')) LIKE CONCAT('%', :keyword, '%'))")
     Page<Object[]> searchUserWallets(
             @Param("keyword") String keyword,
             @Param("exactId") Long exactId,

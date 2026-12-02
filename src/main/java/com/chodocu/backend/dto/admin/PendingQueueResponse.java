@@ -12,7 +12,7 @@ import java.util.Map;
 
 /**
  * Gói toàn bộ dữ liệu màn "Duyệt bài đăng" theo trang trong 1 request duy nhất:
- * danh sách tin chờ duyệt (phân trang), danh mục/trường đang có trong hàng chờ,
+ * danh sách tin chờ duyệt (phân trang), danh mục / tỉnh thành đang có trong hàng chờ,
  * thống kê tin của từng người bán, tin cùng người bán (kiểm tra trùng) và lịch sử duyệt.
  */
 @Data
@@ -23,7 +23,8 @@ public class PendingQueueResponse {
     private PageResponse<ProductResponse> page;
     private long totalPending;
     private List<String> categories;
-    private List<String> schools;
+    /** Tên các Tỉnh / Thành phố đang có tin chờ duyệt, theo thứ tự chữ cái. */
+    private List<String> provinces;
     private Map<Long, Map<String, Long>> sellerStats;
     private Map<Long, List<Map<String, Object>>> sellerSiblings;
     private Map<Long, List<Map<String, Object>>> logsByProduct;

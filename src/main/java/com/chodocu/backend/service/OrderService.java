@@ -110,8 +110,8 @@ public class OrderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm"));
 
         validateCanOrder(product, buyer);
-        // Điểm hẹn do người mua tự chọn trong danh sách của trường, giờ hẹn trong 30 ngày tới
-        String meetupLocation = MeetupRules.requireSpot(product.getUniversity(), request.getMeetupLocation());
+        // Địa điểm hẹn do người mua tự nhập (văn bản tự do), giờ hẹn trong 30 ngày tới
+        String meetupLocation = MeetupRules.requireLocation(request.getMeetupLocation());
         String meetupTime = MeetupRules.requireTime(request.getMeetupTime());
 
         BigDecimal offeredPrice = request.getOfferedPrice() != null ? request.getOfferedPrice() : product.getPrice();

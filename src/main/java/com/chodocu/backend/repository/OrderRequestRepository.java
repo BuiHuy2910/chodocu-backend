@@ -32,9 +32,10 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     );
 
     @EntityGraph(attributePaths = {
-            "buyer", "buyer.university",
-            "seller", "seller.university",
-            "product", "product.category", "product.university", "product.seller", "product.seller.university"
+            "buyer", "buyer.province", "buyer.ward",
+            "seller", "seller.province", "seller.ward",
+            "product", "product.category", "product.province", "product.ward",
+            "product.seller", "product.seller.province", "product.seller.ward"
     })
     List<OrderRequest> findByProductIdAndStatusInOrderByIdAsc(Long productId, Collection<OrderStatus> statuses);
 
@@ -44,32 +45,36 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
     BigDecimal sumFeeHeldBySeller(@Param("userId") Long userId);
 
     @EntityGraph(attributePaths = {
-            "buyer", "buyer.university",
-            "seller", "seller.university",
-            "product", "product.category", "product.university", "product.seller", "product.seller.university"
+            "buyer", "buyer.province", "buyer.ward",
+            "seller", "seller.province", "seller.ward",
+            "product", "product.category", "product.province", "product.ward",
+            "product.seller", "product.seller.province", "product.seller.ward"
     })
     Optional<OrderRequest> findWithDetailsById(Long id);
 
     @EntityGraph(attributePaths = {
-            "buyer", "buyer.university",
-            "seller", "seller.university",
-            "product", "product.category", "product.university", "product.seller", "product.seller.university"
+            "buyer", "buyer.province", "buyer.ward",
+            "seller", "seller.province", "seller.ward",
+            "product", "product.category", "product.province", "product.ward",
+            "product.seller", "product.seller.province", "product.seller.ward"
     })
     List<OrderRequest> findByBuyerIdOrderByCreatedAtDesc(Long buyerId);
 
     @EntityGraph(attributePaths = {
-            "buyer", "buyer.university",
-            "seller", "seller.university",
-            "product", "product.category", "product.university", "product.seller", "product.seller.university"
+            "buyer", "buyer.province", "buyer.ward",
+            "seller", "seller.province", "seller.ward",
+            "product", "product.category", "product.province", "product.ward",
+            "product.seller", "product.seller.province", "product.seller.ward"
     })
     List<OrderRequest> findBySellerIdOrderByCreatedAtDesc(Long sellerId);
 
     List<OrderRequest> findByProductIdOrderByCreatedAtDesc(Long productId);
 
     @EntityGraph(attributePaths = {
-            "buyer", "buyer.university",
-            "seller", "seller.university",
-            "product", "product.category", "product.university", "product.seller", "product.seller.university"
+            "buyer", "buyer.province", "buyer.ward",
+            "seller", "seller.province", "seller.ward",
+            "product", "product.category", "product.province", "product.ward",
+            "product.seller", "product.seller.province", "product.seller.ward"
     })
     @Query("SELECT o FROM OrderRequest o JOIN o.product p JOIN o.buyer b JOIN o.seller s " +
             "WHERE (:status IS NULL OR o.status = :status) " +

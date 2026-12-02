@@ -6,12 +6,10 @@ import com.chodocu.backend.dto.auth.LoginRequest;
 import com.chodocu.backend.dto.auth.RegisterRequest;
 import com.chodocu.backend.dto.auth.UpdateProfileRequest;
 import com.chodocu.backend.dto.auth.UserSummaryDto;
-import com.chodocu.backend.entity.University;
 import com.chodocu.backend.entity.User;
 import com.chodocu.backend.enums.Role;
 import com.chodocu.backend.exception.BadRequestException;
 import com.chodocu.backend.exception.ResourceNotFoundException;
-import com.chodocu.backend.repository.UniversityRepository;
 import com.chodocu.backend.repository.UserRepository;
 import com.chodocu.backend.security.CustomUserDetailsService;
 import com.chodocu.backend.security.JwtTokenProvider;
@@ -32,7 +30,7 @@ import org.springframework.util.StringUtils;
 public class AuthService {
 
     private final UserRepository userRepository;
-    private final UniversityRepository universityRepository;
+    private final LocationService locationService;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
@@ -46,13 +44,16 @@ public class AuthService {
         if (userRepository.existsByEmail(email)) {
             throw new BadRequestException("Email này đã được đăng ký");
         }
+        LocationService.ResolvedLocation location =
+                locationService.requireValidLocation(request.getProvinceId(), request.getWardId());
 
         User user = User.builder()
                 .fullName(request.getFullName().trim())
                 .email(email)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .phone(request.getPhone().trim())
-                .university(findUniversity(request.getUniversityId()))
+                .province(location.province())
+                .ward(location.ward())
                 .role(Role.STUDENT)
                 .active(true)
                 .build();
@@ -98,8 +99,12 @@ public class AuthService {
             }
             user.setAvatarUrl(url);
         }
-        if (request.getUniversityId() != null) {
-            user.setUniversity(findUniversity(request.getUniversityId()));
+        // Khu vực: gửi tỉnh hoặc phường / xã thì phải gửi đủ cả hai và là một cặp hợp lệ; không gửi gì thì giữ nguyên
+        if (request.getProvinceId() != null || request.getWardId() != null) {
+            LocationService.ResolvedLocation location =
+                    locationService.requireValidLocation(request.getProvinceId(), request.getWardId());
+            user.setProvince(location.province());
+            user.setWard(location.ward());
         }
         User saved = userRepository.save(user);
         userDetailsService.evict(saved.getEmail());
@@ -151,11 +156,6 @@ public class AuthService {
     private User findUserByEmail(String email) {
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản"));
-    }
-
-    private University findUniversity(Long universityId) {
-        return universityRepository.findById(universityId)
-                .orElseThrow(() -> new ResourceNotFoundException("Trường / khu vực không tồn tại"));
     }
 
     private String validatePhone(String phone) {

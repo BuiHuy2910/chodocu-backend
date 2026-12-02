@@ -23,6 +23,7 @@ import com.chodocu.backend.repository.TransactionRepository;
 import com.chodocu.backend.repository.UserRepository;
 import com.chodocu.backend.security.CustomUserDetailsService;
 import com.chodocu.backend.util.DisplayFormat;
+import com.chodocu.backend.util.VietnameseOrder;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -95,7 +96,7 @@ public class AdminService {
 
         Object[] s = productRepository.fetchDashboardOverviewCounts().get(0);
         Map<String, Long> byCategory = parseCountPairsJson(s[12]);
-        Map<String, Long> byUniversity = parseCountPairsJson(s[13]);
+        Map<String, Long> byProvince = parseCountPairsJson(s[13]);
 
         DashboardStatsResponse fresh = DashboardStatsResponse.builder()
                 .totalStudents(toLong(s[0]))
@@ -111,7 +112,7 @@ public class AdminService {
                 .pendingReports(toLong(s[10]))
                 .totalPlatformFees(includeFinancial ? toBigDecimal(s[11]) : null)
                 .productsByCategory(byCategory)
-                .productsByUniversity(byUniversity)
+                .productsByProvince(byProvince)
                 .build();
 
         adminStatsCache.putStats(includeFinancial, fresh);
@@ -160,7 +161,7 @@ public class AdminService {
             ProductStatus status,
             String keyword,
             String categoryName,
-            String schoolName,
+            String provinceName,
             int page,
             int size,
             String sortBy,
@@ -169,11 +170,11 @@ public class AdminService {
         String cleanKeyword = normalizeKeyword(keyword);
         Long exactId = parseNumericId(keyword);
         String cleanCat = StringUtils.hasText(categoryName) ? categoryName.trim() : "";
-        String cleanSchool = StringUtils.hasText(schoolName) ? schoolName.trim() : "";
+        String cleanProvince = StringUtils.hasText(provinceName) ? provinceName.trim() : "";
         Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size, 20), buildProductSort(sortBy, sortDir));
 
         Page<Product> productPage = productRepository.searchAdminProducts(
-                status, cleanKeyword, exactId, cleanCat, cleanSchool, pageable);
+                status, cleanKeyword, exactId, cleanCat, cleanProvince, pageable);
         return PageResponse.of(productPage, dtoMapper::toAdminProductResponse);
     }
 
@@ -183,7 +184,7 @@ public class AdminService {
     public PendingQueueResponse getPendingQueue(
             String keyword,
             String categoryName,
-            String schoolName,
+            String provinceName,
             String sort,
             int page,
             int size
@@ -191,25 +192,25 @@ public class AdminService {
         String cleanKeyword = normalizeKeyword(keyword);
         Long exactId = parseNumericId(keyword);
         String cleanCat = StringUtils.hasText(categoryName) ? categoryName.trim() : "";
-        String cleanSchool = StringUtils.hasText(schoolName) ? schoolName.trim() : "";
+        String cleanProvince = StringUtils.hasText(provinceName) ? provinceName.trim() : "";
         Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size, 20), buildPendingSort(sort));
 
         Page<Product> pendingPage = productRepository.searchAdminProducts(
-                ProductStatus.PENDING, cleanKeyword, exactId, cleanCat, cleanSchool, pageable);
+                ProductStatus.PENDING, cleanKeyword, exactId, cleanCat, cleanProvince, pageable);
 
         List<Product> products = pendingPage.getContent();
         PageResponse<ProductResponse> pageDto = PageResponse.of(pendingPage, dtoMapper::toAdminProductResponse);
 
-        boolean unfiltered = cleanKeyword.isEmpty() && cleanCat.isEmpty() && cleanSchool.isEmpty();
+        boolean unfiltered = cleanKeyword.isEmpty() && cleanCat.isEmpty() && cleanProvince.isEmpty();
         long totalPending;
         List<String> categories;
-        List<String> schools;
+        List<String> provinces;
 
         if (unfiltered && pendingPage.getTotalElements() == 0) {
             totalPending = 0L;
             categories = List.of();
-            schools = List.of();
-            adminStatsCache.putPendingMeta(new AdminStatsCache.PendingFilterMeta(0L, categories, schools));
+            provinces = List.of();
+            adminStatsCache.putPendingMeta(new AdminStatsCache.PendingFilterMeta(0L, categories, provinces));
         } else {
             AdminStatsCache.PendingFilterMeta meta = adminStatsCache.getPendingMeta();
             if (meta == null) {
@@ -217,13 +218,14 @@ public class AdminService {
                 meta = new AdminStatsCache.PendingFilterMeta(
                         toLong(m[0]),
                         parseStringListJson(m[1]),
-                        parseStringListJson(m[2])
+                        // Tên tỉnh sắp theo chữ cái tiếng Việt (không phụ thuộc collation của DB)
+                        parseStringListJson(m[2]).stream().sorted(VietnameseOrder.BY_NAME).toList()
                 );
                 adminStatsCache.putPendingMeta(meta);
             }
             totalPending = unfiltered ? pendingPage.getTotalElements() : meta.totalPending();
             categories = meta.categories();
-            schools = meta.schools();
+            provinces = meta.provinces();
         }
 
         Set<Long> sellerIds = products.stream()
@@ -300,7 +302,7 @@ public class AdminService {
                 .page(pageDto)
                 .totalPending(totalPending)
                 .categories(categories)
-                .schools(schools)
+                .provinces(provinces)
                 .sellerStats(sellerStats)
                 .sellerSiblings(sellerSiblings)
                 .logsByProduct(logsByProduct)

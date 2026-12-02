@@ -16,7 +16,9 @@ public class AdminWalletResponse {
     private String phone;
     private String role;
     private Boolean active;
-    private String universityShortName;
+    /** Khu vực của chủ ví (có thể null với tài khoản cũ chưa cập nhật). */
+    private String provinceName;
+    private String wardName;
     private BigDecimal balance;
     private BigDecimal lockedBalance;
     private BigDecimal totalBalance;

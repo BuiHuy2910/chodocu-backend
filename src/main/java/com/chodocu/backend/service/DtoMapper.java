@@ -8,8 +8,9 @@ import com.chodocu.backend.entity.Category;
 import com.chodocu.backend.entity.ChatMessage;
 import com.chodocu.backend.entity.OrderRequest;
 import com.chodocu.backend.entity.Product;
-import com.chodocu.backend.entity.University;
+import com.chodocu.backend.entity.Province;
 import com.chodocu.backend.entity.User;
+import com.chodocu.backend.entity.Ward;
 import com.chodocu.backend.enums.OrderStatus;
 import com.chodocu.backend.enums.PaymentMethod;
 import com.chodocu.backend.enums.PaymentStatuses;
@@ -46,17 +47,18 @@ public class DtoMapper {
     /** Hồ sơ đầy đủ: dùng cho chính chủ (đăng nhập, hồ sơ) và trang quản trị. */
     public UserSummaryDto toUserSummary(User user) {
         if (user == null) return null;
-        University university = user.getUniversity();
+        Province province = user.getProvince();
+        Ward ward = user.getWard();
         return UserSummaryDto.builder()
                 .id(user.getId())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
-                .studentId(user.getStudentId())
                 .phone(user.getPhone())
                 .avatarUrl(user.getAvatarUrl())
-                .universityId(university != null ? university.getId() : null)
-                .universityName(university != null ? university.getName() : null)
-                .universityShortName(university != null ? university.getShortName() : null)
+                .provinceId(province != null ? province.getId() : null)
+                .provinceName(province != null ? province.getName() : null)
+                .wardId(ward != null ? ward.getId() : null)
+                .wardName(ward != null ? ward.getName() : null)
                 .dormArea(user.getDormArea())
                 .role(user.getRole().name())
                 .bio(user.getBio())
@@ -70,14 +72,16 @@ public class DtoMapper {
     /** Thông tin công khai của một người (người bán, người chat cùng...): không có email, số điện thoại. */
     public UserSummaryDto toPublicUser(User user) {
         if (user == null) return null;
-        University university = user.getUniversity();
+        Province province = user.getProvince();
+        Ward ward = user.getWard();
         return UserSummaryDto.builder()
                 .id(user.getId())
                 .fullName(user.getFullName())
                 .avatarUrl(user.getAvatarUrl())
-                .universityId(university != null ? university.getId() : null)
-                .universityName(university != null ? university.getName() : null)
-                .universityShortName(university != null ? university.getShortName() : null)
+                .provinceId(province != null ? province.getId() : null)
+                .provinceName(province != null ? province.getName() : null)
+                .wardId(ward != null ? ward.getId() : null)
+                .wardName(ward != null ? ward.getName() : null)
                 .role(user.getRole().name())
                 .bio(user.getBio())
                 .rating(user.getRating())
@@ -102,7 +106,8 @@ public class DtoMapper {
     private ProductResponse buildProduct(Product p, boolean isFavorited, UserSummaryDto seller) {
         if (p == null) return null;
         Category category = p.getCategory();
-        University university = p.getUniversity();
+        Province province = p.getProvince();
+        Ward ward = p.getWard();
         return ProductResponse.builder()
                 .id(p.getId())
                 .title(p.getTitle())
@@ -124,9 +129,10 @@ public class DtoMapper {
                 .categoryId(category != null ? category.getId() : null)
                 .categoryName(category != null ? category.getName() : null)
                 .categoryIcon(category != null ? category.getIcon() : null)
-                .universityId(university != null ? university.getId() : null)
-                .universityName(university != null ? university.getName() : null)
-                .universityShortName(university != null ? university.getShortName() : null)
+                .provinceId(province != null ? province.getId() : null)
+                .provinceName(province != null ? province.getName() : null)
+                .wardId(ward != null ? ward.getId() : null)
+                .wardName(ward != null ? ward.getName() : null)
                 .seller(seller)
                 .imageUrls(p.getImageUrls() != null ? new ArrayList<>(p.getImageUrls()) : new ArrayList<>())
                 .createdAt(DisplayFormat.dateTime(p.getCreatedAt()))

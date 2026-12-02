@@ -77,7 +77,7 @@ public class ChatService {
                 .messageType(type.name())
                 .isRead(false)
                 .build();
-        fillByType(message, type, request, product);
+        fillByType(message, type, request);
 
         return saveAndPush(message);
     }
@@ -171,7 +171,7 @@ public class ChatService {
      * Kiểm tra dữ liệu theo từng loại tin và điền nội dung phù hợp (giống hàm api_send_message trong SQL).
      * Tin trả giá / hẹn gặp không ghi chú thì tự điền một câu tóm tắt để hộp thư và thông báo dễ đọc.
      */
-    private void fillByType(ChatMessage message, MessageType type, ChatMessageRequest request, Product product) {
+    private void fillByType(ChatMessage message, MessageType type, ChatMessageRequest request) {
         String text = request.getContent() != null ? request.getContent().trim() : "";
         if (text.length() > MAX_CONTENT_LENGTH) {
             // Tin gửi qua WebSocket không đi qua @Valid nên kiểm tra lại ở đây
@@ -202,7 +202,7 @@ public class ChatService {
                 message.setContent(text.isEmpty() ? "Mình đề nghị giá " + DisplayFormat.money(price) + "." : text);
             }
             case MEETUP -> {
-                String location = MeetupRules.requireSpot(product.getUniversity(), request.getMeetupLocation());
+                String location = MeetupRules.requireLocation(request.getMeetupLocation());
                 String time = MeetupRules.requireTime(request.getMeetupTime());
                 BigDecimal price = request.getOfferedPrice();
                 message.setMeetupLocation(location);

@@ -18,9 +18,9 @@ public class OpenApiConfig {
         final String securitySchemeName = "bearerAuth";
         return new OpenAPI()
                 .info(new Info()
-                        .title("Chợ Đồ Cũ Sinh Viên - RESTful API")
+                        .title("Chợ Đồ Cũ - RESTful API")
                         .version("1.0.0")
-                        .description("Tài liệu API cho ứng dụng Mobile Kotlin & Web Admin Chợ Đồ Cũ Sinh Viên")
+                        .description("Tài liệu API cho ứng dụng Mobile Kotlin & Web Admin Chợ Đồ Cũ")
                         .contact(new Contact().name("Nhóm phát triển Chợ Đồ Cũ")))
                 .addSecurityItem(new SecurityRequirement().addList(securitySchemeName))
                 .components(new Components()

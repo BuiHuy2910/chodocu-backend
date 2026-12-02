@@ -14,6 +14,7 @@ import com.chodocu.backend.dto.wallet.WalletSummaryResponse;
 import com.chodocu.backend.dto.wallet.WalletTransactionResponse;
 import com.chodocu.backend.dto.wallet.WebhookResult;
 import com.chodocu.backend.entity.Product;
+import com.chodocu.backend.entity.Province;
 import com.chodocu.backend.entity.User;
 import com.chodocu.backend.enums.OrderStatus;
 import com.chodocu.backend.enums.ProductCondition;
@@ -943,9 +944,11 @@ class WalletIntegrationTest extends IntegrationTestBase {
         r.setPrice(BigDecimal.valueOf(price));
         r.setIsFree(free);
         r.setCondition(ProductCondition.GOOD_85);
-        r.setPickupSpot(university().getMeetupSpots().get(0));
+        r.setPickupSpot("Sảnh tòa nhà, gần thang máy"); // địa điểm giao dịch cụ thể: văn bản tự do, không bắt buộc
         r.setCategoryId(category().getId());
-        r.setUniversityId(university().getId());
+        Province province = province();
+        r.setProvinceId(province.getId());
+        r.setWardId(ward(province).getId());
         r.setImageUrls(List.of("https://example.com/p.jpg"));
         return productService.createProduct(r, seller.getEmail());
     }

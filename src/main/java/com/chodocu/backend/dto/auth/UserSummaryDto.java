@@ -13,12 +13,13 @@ public class UserSummaryDto {
     private Long id;
     private String email;
     private String fullName;
-    private String studentId;
     private String phone;
     private String avatarUrl;
-    private Long universityId;
-    private String universityName;
-    private String universityShortName;
+    /** Khu vực (đều có thể null với tài khoản cũ chưa cập nhật): Tỉnh / Thành phố và Phường / Xã. */
+    private Long provinceId;
+    private String provinceName;
+    private Long wardId;
+    private String wardName;
     private String dormArea;
     private String role;
     private String bio;

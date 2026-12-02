@@ -1,6 +1,5 @@
 package com.chodocu.backend.service;
 
-import com.chodocu.backend.entity.University;
 import com.chodocu.backend.exception.BadRequestException;
 import com.chodocu.backend.util.DisplayFormat;
 
@@ -10,27 +9,33 @@ import java.util.regex.Pattern;
 
 /**
  * Luật hẹn gặp dùng chung cho đặt mua (OrderService) và tin nhắn hẹn gặp (ChatService).
- * Khớp với hàm _check_meetup_time trong supabase_direct_setup.sql:
- * - Điểm hẹn do người dùng TỰ CHỌN trong danh sách điểm giao dịch chuẩn của trường.
- * - Giờ hẹn là giờ Việt Nam dạng "2026-11-20T17:30", sau thời điểm hiện tại và trong vòng 30 ngày.
+ * - Địa điểm hẹn do người dùng TỰ NHẬP (văn bản tự do, bắt buộc, 1-255 ký tự).
+ * - Giờ hẹn (khớp hàm _check_meetup_time trong supabase_direct_setup.sql) là giờ Việt Nam dạng "2026-11-20T17:30",
+ *   sau thời điểm hiện tại và trong vòng 30 ngày.
  */
 final class MeetupRules {
 
     /** Chỉ được hẹn trong vòng 30 ngày tới. */
     static final int MAX_DAYS_AHEAD = 30;
 
+    /** Khớp độ dài cột meetup_location của order_requests / chat_messages. */
+    static final int MAX_LOCATION_LENGTH = 255;
+
     private static final Pattern TIME_FORMAT = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}");
 
     private MeetupRules() {
     }
 
-    /** Trả về điểm hẹn đã bỏ khoảng trắng thừa; báo lỗi nếu không thuộc danh sách điểm hẹn của trường. */
-    static String requireSpot(University university, String location) {
-        String spot = location == null ? "" : location.trim();
-        if (university == null || !university.hasMeetupSpot(spot)) {
-            throw new BadRequestException("Vui lòng chọn điểm hẹn trong danh sách điểm hẹn của trường.");
+    /** Trả về địa điểm hẹn đã bỏ khoảng trắng thừa; báo lỗi nếu để trống hoặc dài quá 255 ký tự. */
+    static String requireLocation(String location) {
+        String value = location == null ? "" : location.trim();
+        if (value.isEmpty()) {
+            throw new BadRequestException("Vui lòng nhập địa điểm hẹn gặp.");
         }
-        return spot;
+        if (value.length() > MAX_LOCATION_LENGTH) {
+            throw new BadRequestException("Địa điểm hẹn gặp tối đa " + MAX_LOCATION_LENGTH + " ký tự.");
+        }
+        return value;
     }
 
     /** Trả về giờ hẹn đã bỏ khoảng trắng thừa; báo lỗi nếu sai định dạng, đã qua hoặc xa hơn 30 ngày. */

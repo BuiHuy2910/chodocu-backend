@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * Dữ liệu đăng / sửa tin. Không có giá trị mặc định nào được tự điền:
- * người bán phải tự chọn tình trạng, điểm hẹn và thêm ảnh thật.
+ * người bán phải tự chọn tình trạng, khu vực (Tỉnh / Thành phố + Phường / Xã) và thêm ảnh thật.
  */
 @Data
 public class ProductRequest {
@@ -45,17 +45,26 @@ public class ProductRequest {
     @Size(max = 255, message = "Lý do pass đồ tối đa 255 ký tự")
     private String passReason;
 
-    /** Phải là một trong các điểm hẹn của trường đã chọn (University.getMeetupSpots()). */
-    @NotBlank(message = "Vui lòng chọn điểm hẹn giao dịch")
+    /** Địa điểm giao dịch cụ thể: văn bản tự do, KHÔNG bắt buộc (bỏ trống / toàn khoảng trắng được lưu là null). */
+    @Size(max = 255, message = "Địa điểm giao dịch tối đa 255 ký tự")
     private String pickupSpot;
 
     @NotNull(message = "Danh mục không được để trống")
     private Long categoryId;
 
-    @NotNull(message = "Trường đại học / Khu vực không được để trống")
-    private Long universityId;
+    /** Cặp (provinceId, wardId) phải hợp lệ: phường / xã thuộc đúng tỉnh (kiểm tra ở LocationService). */
+    @NotNull(message = "Vui lòng chọn Tỉnh / Thành phố")
+    private Long provinceId;
+
+    @NotNull(message = "Vui lòng chọn Phường / Xã")
+    private Long wardId;
 
     @NotEmpty(message = "Vui lòng thêm ít nhất 1 ảnh thật của sản phẩm")
     @Size(max = 5, message = "Tối đa 5 ảnh")
     private List<String> imageUrls;
+
+    /** Bỏ khoảng trắng hai đầu ngay khi nhận để @Size kiểm tra đúng giá trị được lưu (ProductService cũng trim). */
+    public void setPickupSpot(String pickupSpot) {
+        this.pickupSpot = pickupSpot == null ? null : pickupSpot.trim();
+    }
 }

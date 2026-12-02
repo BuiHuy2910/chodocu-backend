@@ -458,7 +458,8 @@ public class WalletService {
                 .phone(user.getPhone())
                 .role(user.getRole() != null ? user.getRole().name() : null)
                 .active(user.getActive())
-                .universityShortName(user.getUniversity() != null ? user.getUniversity().getShortName() : null)
+                .provinceName(user.getProvince() != null ? user.getProvince().getName() : null)
+                .wardName(user.getWard() != null ? user.getWard().getName() : null)
                 .balance(balance)
                 .lockedBalance(locked)
                 .totalBalance(balance.add(locked))
@@ -875,9 +876,10 @@ public class WalletService {
                 .build();
     }
 
+    /** Đọc 1 dòng của WalletRepository.searchUserWallets (thứ tự cột ghi ở đó): 6 = tên tỉnh, 7 = tên phường / xã. */
     private AdminWalletResponse toAdminWalletRow(Object[] r) {
-        BigDecimal balance = r[7] != null ? (BigDecimal) r[7] : BigDecimal.ZERO;
-        BigDecimal locked = r[8] != null ? (BigDecimal) r[8] : BigDecimal.ZERO;
+        BigDecimal balance = r[8] != null ? (BigDecimal) r[8] : BigDecimal.ZERO;
+        BigDecimal locked = r[9] != null ? (BigDecimal) r[9] : BigDecimal.ZERO;
         return AdminWalletResponse.builder()
                 .userId((Long) r[0])
                 .fullName((String) r[1])
@@ -885,11 +887,12 @@ public class WalletService {
                 .phone((String) r[3])
                 .role(r[4] != null ? r[4].toString() : null)
                 .active((Boolean) r[5])
-                .universityShortName((String) r[6])
+                .provinceName((String) r[6])
+                .wardName((String) r[7])
                 .balance(balance)
                 .lockedBalance(locked)
                 .totalBalance(balance.add(locked))
-                .updatedAt(DisplayFormat.dateTime((LocalDateTime) r[9]))
+                .updatedAt(DisplayFormat.dateTime((LocalDateTime) r[10]))
                 .build();
     }
 

@@ -5,16 +5,18 @@ import com.chodocu.backend.dto.order.OrderResponse;
 import com.chodocu.backend.dto.wallet.WalletAdjustRequest;
 import com.chodocu.backend.entity.Category;
 import com.chodocu.backend.entity.Product;
-import com.chodocu.backend.entity.University;
+import com.chodocu.backend.entity.Province;
 import com.chodocu.backend.entity.User;
+import com.chodocu.backend.entity.Ward;
 import com.chodocu.backend.enums.ProductCondition;
 import com.chodocu.backend.enums.ProductStatus;
 import com.chodocu.backend.enums.Role;
 import com.chodocu.backend.repository.CategoryRepository;
 import com.chodocu.backend.repository.ProductRepository;
-import com.chodocu.backend.repository.UniversityRepository;
+import com.chodocu.backend.repository.ProvinceRepository;
 import com.chodocu.backend.repository.UserRepository;
 import com.chodocu.backend.repository.WalletRepository;
+import com.chodocu.backend.repository.WardRepository;
 import com.chodocu.backend.service.OrderService;
 import com.chodocu.backend.service.PlatformSettingService;
 import com.chodocu.backend.service.WalletService;
@@ -29,6 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
@@ -46,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Nền chung cho test tích hợp: Spring context đầy đủ + Postgres nhúng (không bao giờ chạm DB thật).
  * Mỗi test tự tạo người dùng / tin đăng riêng nên các test độc lập dù dùng chung 1 database.
+ * Người dùng / tin đăng có khu vực (Tỉnh / Thành phố -> Phường / Xã) lấy từ danh mục đã nạp bởi location_migration.sql.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -63,7 +67,8 @@ public abstract class IntegrationTestBase {
     @Autowired protected OrderService orderService;
     @Autowired protected PlatformSettingService platformSettingService;
     @Autowired protected UserRepository userRepository;
-    @Autowired protected UniversityRepository universityRepository;
+    @Autowired protected ProvinceRepository provinceRepository;
+    @Autowired protected WardRepository wardRepository;
     @Autowired protected CategoryRepository categoryRepository;
     @Autowired protected ProductRepository productRepository;
     @Autowired protected WalletRepository walletRepository;
@@ -71,7 +76,19 @@ public abstract class IntegrationTestBase {
 
     // ---------------------------------------------------------------- dữ liệu
 
+    /** Tỉnh / Thành phố mặc định của dữ liệu test (tìm theo TÊN trong danh mục đã nạp, không phụ thuộc mã tỉnh). */
+    protected static final String DEFAULT_PROVINCE_NAME = "Hà Nội";
+
+    /** Địa điểm hẹn gặp mặc định khi đặt mua: văn bản tự do do người mua nhập. */
+    protected static final String MEETUP_PLACE = "Quán cà phê đầu ngõ, 25 Nguyễn Trãi";
+
     protected User newUser(Role role) {
+        Province province = province();
+        return newUser(role, province, ward(province));
+    }
+
+    /** Người dùng ở khu vực chỉ định; truyền null cả hai để tạo tài khoản cũ chưa có khu vực. */
+    protected User newUser(Role role, Province province, Ward ward) {
         int n = SEQ.incrementAndGet();
         return userRepository.save(User.builder()
                 .email("it" + n + "-" + UUID.randomUUID().toString().substring(0, 8) + "@test.local")
@@ -79,45 +96,92 @@ public abstract class IntegrationTestBase {
                 .fullName("Người test " + n)
                 .phone("09" + String.format("%08d", n))
                 .role(role)
-                .university(university())
+                .province(province)
+                .ward(ward)
                 .build());
     }
 
-    protected University university() {
-        return universityRepository.findAll().stream()
-                .filter(u -> !u.getMeetupSpots().isEmpty())
+    /** Tỉnh / Thành phố theo tên trong danh mục khu vực đã nạp (vd "Hà Nội", "TP. Hồ Chí Minh"). */
+    protected Province province(String name) {
+        return provinceRepository.findAll().stream()
+                .filter(p -> name.equals(p.getName()))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Thiếu dữ liệu trường đại học"));
+                .orElseThrow(() -> new IllegalStateException("Thiếu tỉnh / thành phố \"" + name + "\" trong danh mục khu vực"));
+    }
+
+    protected Province province() {
+        return province(DEFAULT_PROVINCE_NAME);
+    }
+
+    /** Phường / xã thứ index (theo mã tăng dần) của tỉnh: luôn thuộc đúng tỉnh đó. */
+    protected Ward ward(Province province, int index) {
+        List<Ward> wards = wardRepository.findByProvinceId(province.getId()).stream()
+                .sorted(Comparator.comparing(Ward::getId))
+                .toList();
+        if (index >= wards.size()) {
+            throw new IllegalStateException("Tỉnh " + province.getName() + " chỉ có " + wards.size() + " phường / xã");
+        }
+        return wards.get(index);
+    }
+
+    protected Ward ward(Province province) {
+        return ward(province, 0);
+    }
+
+    protected Ward ward() {
+        return ward(province());
     }
 
     protected Category category() {
         return categoryRepository.findAll().get(0);
     }
 
-    /** Tin đang mở bán, tạo thẳng qua repository (không qua điều kiện số dư đăng bài). */
+    /** Tin đang mở bán ở khu vực mặc định, tạo thẳng qua repository (không qua điều kiện số dư đăng bài). */
     protected Product newProduct(User seller, long price) {
-        University uni = university();
+        Province province = province();
+        return newProduct(seller, price, province, ward(province));
+    }
+
+    /** Tin đang mở bán ở khu vực chỉ định; truyền null cả hai để tạo tin cũ chưa có khu vực. */
+    protected Product newProduct(User seller, long price, Province province, Ward ward) {
         return productRepository.save(Product.builder()
                 .title("Sản phẩm test " + SEQ.incrementAndGet())
                 .price(BigDecimal.valueOf(price))
                 .isFree(price == 0)
                 .itemCondition(ProductCondition.GOOD_85)
-                .pickupSpot(uni.getMeetupSpots().get(0))
+                .pickupSpot("Sảnh tòa nhà, gần thang máy")
                 .status(ProductStatus.APPROVED)
                 .category(category())
-                .university(uni)
+                .province(province)
+                .ward(ward)
                 .seller(seller)
                 .imageUrls(new ArrayList<>(List.of("https://example.com/test.jpg")))
                 .build());
+    }
+
+    /**
+     * Tin đang mở bán có TIÊU ĐỀ chỉ định (thường chứa 1 mã ngẫu nhiên) để tìm lại đúng tin của test bằng từ khóa
+     * trong DB dùng chung; khu vực chỉ định, truyền null cả hai để tạo tin cũ chưa có khu vực.
+     */
+    protected Product newListing(User seller, String title, Province province, Ward ward) {
+        Product product = newProduct(seller, 120_000, province, ward);
+        jdbc.update("UPDATE products SET title = ? WHERE id = ?", title, product.getId());
+        product.setTitle(title);
+        return product;
+    }
+
+    /** Giờ hẹn hợp lệ: ngày mai theo giờ Việt Nam, đúng định dạng app gửi ("2026-11-20T17:30"). */
+    protected static String meetupTime() {
+        return DisplayFormat.nowInVietnam().plusDays(1).withSecond(0).withNano(0)
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
     }
 
     protected OrderResponse placeOrder(User buyer, Product product, String paymentMethod) {
         OrderCreateRequest r = new OrderCreateRequest();
         r.setProductId(product.getId());
         r.setOfferedPrice(product.getPrice());
-        r.setMeetupLocation(university().getMeetupSpots().get(0));
-        r.setMeetupTime(DisplayFormat.nowInVietnam().plusDays(1).withSecond(0).withNano(0)
-                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")));
+        r.setMeetupLocation(MEETUP_PLACE);
+        r.setMeetupTime(meetupTime());
         r.setPaymentMethod(paymentMethod);
         return orderService.createOrderRequest(r, buyer.getEmail());
     }
@@ -242,6 +306,19 @@ public abstract class IntegrationTestBase {
         assertEquals(Boolean.TRUE, overview.get("reconciled"), "bảo toàn tiền toàn hệ thống: " + overview);
         assertEquals(0, platformBalance().compareTo((BigDecimal) overview.get("platformBalance")),
                 "overview.platformBalance: " + overview);
+    }
+
+    /**
+     * Chạy sau MỌI test tích hợp: phường / xã đã lưu của người dùng và tin đăng luôn thuộc đúng tỉnh đã lưu cùng nó
+     * (dòng cũ chưa có khu vực để NULL thì không vi phạm).
+     */
+    @AfterEach
+    protected void locationPairsStayConsistent() {
+        for (String table : List.of("users", "products")) {
+            Long broken = jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " t JOIN wards w ON w.id = t.ward_id "
+                    + "WHERE t.province_id IS DISTINCT FROM w.province_id", Long.class);
+            assertEquals(0L, broken, table + ": có dòng lưu phường / xã không thuộc tỉnh đã lưu");
+        }
     }
 
     /**

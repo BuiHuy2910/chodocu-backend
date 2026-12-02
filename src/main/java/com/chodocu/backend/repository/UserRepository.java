@@ -23,7 +23,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("UPDATE User u SET u.completedDeals = COALESCE(u.completedDeals, 0) + 1 WHERE u.id = :userId")
     int incrementCompletedDeals(@Param("userId") Long userId);
 
-    @EntityGraph(attributePaths = {"university"})
+    @EntityGraph(attributePaths = {"province", "ward"})
     Optional<User> findByEmail(String email);
 
     boolean existsByEmail(String email);
@@ -33,14 +33,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("SELECT u.role, COUNT(u) FROM User u GROUP BY u.role")
     List<Object[]> countGroupByRole();
 
-    @EntityGraph(attributePaths = {"university"})
+    @EntityGraph(attributePaths = {"province", "ward"})
     List<User> findAllByOrderByCreatedAtDesc();
 
-    @EntityGraph(attributePaths = {"university"})
+    @EntityGraph(attributePaths = {"province", "ward"})
     @Query("SELECT u FROM User u WHERE (:role IS NULL OR u.role = :role) " +
             "AND (:keyword = '' OR LOWER(u.fullName) LIKE CONCAT('%', :keyword, '%') " +
             "OR LOWER(u.email) LIKE CONCAT('%', :keyword, '%') " +
-            "OR LOWER(COALESCE(u.studentId, '')) LIKE CONCAT('%', :keyword, '%') " +
             "OR LOWER(COALESCE(u.phone, '')) LIKE CONCAT('%', :keyword, '%'))")
     Page<User> searchUsers(
             @Param("role") Role role,

@@ -5,7 +5,6 @@ import com.chodocu.backend.dto.product.ProductRequest;
 import com.chodocu.backend.dto.product.ProductResponse;
 import com.chodocu.backend.entity.Category;
 import com.chodocu.backend.entity.Product;
-import com.chodocu.backend.entity.University;
 import com.chodocu.backend.entity.User;
 import com.chodocu.backend.enums.ProductCondition;
 import com.chodocu.backend.enums.ProductStatus;
@@ -18,7 +17,6 @@ import com.chodocu.backend.repository.ModerationLogRepository;
 import com.chodocu.backend.repository.OrderRequestRepository;
 import com.chodocu.backend.repository.ProductRepository;
 import com.chodocu.backend.repository.ReportRepository;
-import com.chodocu.backend.repository.UniversityRepository;
 import com.chodocu.backend.repository.UserRepository;
 import com.chodocu.backend.repository.WishlistRepository;
 import lombok.RequiredArgsConstructor;
@@ -60,7 +58,7 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
-    private final UniversityRepository universityRepository;
+    private final LocationService locationService;
     private final UserRepository userRepository;
     private final WishlistRepository wishlistRepository;
     private final OrderRequestRepository orderRepository;
@@ -77,11 +75,15 @@ public class ProductService {
     // Xem tin
     // ----------------------------------------------------------------
 
-    /** Tìm kiếm tin đã duyệt (feed trang chủ) với bộ lọc và phân trang. */
+    /**
+     * Tìm kiếm tin đã duyệt (feed trang chủ) với bộ lọc và phân trang.
+     * Lọc khu vực: provinceId và / hoặc wardId (để null = không lọc theo cấp đó).
+     */
     public PageResponse<ProductResponse> searchProducts(
             String keyword,
             Long categoryId,
-            Long universityId,
+            Long provinceId,
+            Long wardId,
             ProductCondition condition,
             BigDecimal minPrice,
             BigDecimal maxPrice,
@@ -97,7 +99,7 @@ public class ProductService {
         String cleanKeyword = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase(java.util.Locale.ROOT) : "";
 
         Page<Product> productPage = productRepository.searchApprovedProducts(
-                cleanKeyword, categoryId, universityId, condition, minPrice, maxPrice, urgentOnly, pageable
+                cleanKeyword, categoryId, provinceId, wardId, condition, minPrice, maxPrice, urgentOnly, pageable
         );
 
         List<Product> products = productPage.getContent();
@@ -262,17 +264,12 @@ public class ProductService {
     // Hàm hỗ trợ
     // ----------------------------------------------------------------
 
-    /** Chép dữ liệu form vào entity, kèm kiểm tra danh mục, trường, điểm hẹn, giá và ảnh. */
+    /** Chép dữ liệu form vào entity, kèm kiểm tra danh mục, khu vực (cặp tỉnh + phường / xã), giá và ảnh. */
     private void applyRequest(Product product, ProductRequest request) {
         Category category = categoryRepository.findById(request.getCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Danh mục không tồn tại"));
-        University university = universityRepository.findById(request.getUniversityId())
-                .orElseThrow(() -> new ResourceNotFoundException("Trường đại học không tồn tại"));
-
-        String pickupSpot = request.getPickupSpot().trim();
-        if (!university.hasMeetupSpot(pickupSpot)) {
-            throw new BadRequestException("Điểm hẹn không thuộc danh sách điểm hẹn của trường đã chọn");
-        }
+        LocationService.ResolvedLocation location =
+                locationService.requireValidLocation(request.getProvinceId(), request.getWardId());
 
         boolean isFree = Boolean.TRUE.equals(request.getIsFree());
         if (!isFree && request.getPrice().signum() <= 0) {
@@ -293,9 +290,10 @@ public class ProductService {
         product.setItemCondition(request.getCondition());
         product.setConditionNote(blankToNull(request.getConditionNote()));
         product.setPassReason(blankToNull(request.getPassReason()));
-        product.setPickupSpot(pickupSpot);
+        product.setPickupSpot(blankToNull(request.getPickupSpot())); // địa điểm giao dịch cụ thể: không bắt buộc
         product.setCategory(category);
-        product.setUniversity(university);
+        product.setProvince(location.province());
+        product.setWard(location.ward());
         product.getImageUrls().clear();
         product.getImageUrls().addAll(imageUrls);
     }

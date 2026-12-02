@@ -63,14 +63,14 @@ public class AdminController {
             @RequestParam(required = false) ProductStatus status,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String category,
-            @RequestParam(required = false) String school,
+            @RequestParam(required = false) String province,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "15") int size,
             @RequestParam(defaultValue = "createdAt") String sortBy,
             @RequestParam(defaultValue = "desc") String sortDir
     ) {
         return ResponseEntity.ok(ApiResponse.ok("Danh sách tin đăng quản trị",
-                adminService.getProductsPage(status, keyword, category, school, page, size, sortBy, sortDir)));
+                adminService.getProductsPage(status, keyword, category, province, page, size, sortBy, sortDir)));
     }
 
     /** Hàng chờ duyệt gom trọn ngữ cảnh (phân trang + thống kê người bán + lịch sử) trong 1 request. */
@@ -78,13 +78,13 @@ public class AdminController {
     public ResponseEntity<ApiResponse<PendingQueueResponse>> getPendingQueue(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String category,
-            @RequestParam(required = false) String school,
+            @RequestParam(required = false) String province,
             @RequestParam(defaultValue = "oldest") String sort,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
         return ResponseEntity.ok(ApiResponse.ok("Hàng chờ kiểm duyệt",
-                adminService.getPendingQueue(keyword, category, school, sort, page, size)));
+                adminService.getPendingQueue(keyword, category, province, sort, page, size)));
     }
 
     @GetMapping("/products/{id}")

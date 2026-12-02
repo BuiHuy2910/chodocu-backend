@@ -46,7 +46,7 @@ public class AdminStatsCache {
         pendingMeta = null;
     }
 
-    public record PendingFilterMeta(long totalPending, List<String> categories, List<String> schools) {}
+    public record PendingFilterMeta(long totalPending, List<String> categories, List<String> provinces) {}
 
     private record Entry<T>(T value, long expiresAt) {}
 }

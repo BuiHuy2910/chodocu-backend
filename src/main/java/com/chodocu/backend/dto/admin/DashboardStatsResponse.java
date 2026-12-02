@@ -23,7 +23,8 @@ public class DashboardStatsResponse {
     private long completedOrders;
     private BigDecimal totalTransactionValue;
     private Map<String, Long> productsByCategory;
-    private Map<String, Long> productsByUniversity;
+    /** Tên Tỉnh / Thành phố -> số tin đăng, nhiều tin nhất trước. */
+    private Map<String, Long> productsByProvince;
     private Long totalModerators;
     private Long pendingReports;
     private java.math.BigDecimal totalPlatformFees;

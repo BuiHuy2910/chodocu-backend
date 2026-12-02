@@ -27,6 +27,7 @@ public class User {
     @Column(nullable = false)
     private String fullName;
 
+    /** Cột cũ (mã định danh trước đây), không còn dùng: giữ lại để khớp bảng users. */
     private String studentId;
 
     private String phone;
@@ -34,9 +35,14 @@ public class User {
     @Column(length = 1000)
     private String avatarUrl;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "university_id")
-    private University university;
+    /** Khu vực của người dùng (Tỉnh / Thành phố -> Phường / Xã). Có thể null với tài khoản cũ chưa cập nhật. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "province_id")
+    private Province province;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "ward_id")
+    private Ward ward;
 
     private String dormArea;
 
@@ -48,7 +54,7 @@ public class User {
     @Builder.Default
     private Role role = Role.STUDENT;
 
-    /** Cột cũ, không còn dùng: app đã bỏ bước xác thực email sinh viên (giữ lại để khớp bảng users). */
+    /** Cột cũ, không còn dùng: app đã bỏ bước xác thực email (giữ lại để khớp bảng users). */
     @Builder.Default
     private Boolean verifiedStudent = true;
 

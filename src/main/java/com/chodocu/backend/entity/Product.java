@@ -49,6 +49,7 @@ public class Product {
 
     private String passReason;
 
+    /** Địa điểm giao dịch cụ thể do người bán tự nhập (không bắt buộc). */
     private String pickupSpot;
 
     // Mặc định PENDING: mọi bài đăng mới phải qua admin duyệt
@@ -69,9 +70,14 @@ public class Product {
     @JoinColumn(name = "category_id")
     private Category category;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "university_id")
-    private University university;
+    /** Khu vực của tin đăng (Tỉnh / Thành phố -> Phường / Xã). Có thể null với tin cũ chưa có khu vực. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "province_id")
+    private Province province;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "ward_id")
+    private Ward ward;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "seller_id", nullable = false)

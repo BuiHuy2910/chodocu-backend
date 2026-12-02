@@ -22,7 +22,8 @@ import java.util.List;
 @Slf4j
 public class DataInitializer implements CommandLineRunner {
 
-    private final UniversityRepository universityRepository;
+    private final ProvinceRepository provinceRepository;
+    private final WardRepository wardRepository;
     private final CategoryRepository categoryRepository;
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
@@ -47,48 +48,13 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
 
-        log.info("Đang khởi tạo dữ liệu mẫu Chợ Đồ Cũ Sinh Viên...");
+        log.info("Đang khởi tạo dữ liệu mẫu Chợ Đồ Cũ...");
 
-        // 1. Tạo danh sách Trường Đại học & Khu KTX
-        University ktxKhuB = universityRepository.save(University.builder()
-                .name("KTX Khu B - ĐHQG TP.HCM")
-                .shortName("KTX Khu B")
-                .emailDomain("vnuhcm.edu.vn")
-                .address("Khu phố 6, P. Linh Trung, TP. Thủ Đức")
-                .safeMeetupSpots("Sảnh Tầng 1 Tòa BA1, Căng tin B4, Sảnh Nhà Văn Hóa Sinh Viên")
-                .build());
-
-        University dhBachKhoa = universityRepository.save(University.builder()
-                .name("ĐH Bách Khoa - ĐHQG TP.HCM")
-                .shortName("ĐH Bách Khoa")
-                .emailDomain("hcmut.edu.vn")
-                .address("268 Lý Thường Kiệt / Làng ĐH Thủ Đức")
-                .safeMeetupSpots("Thư viện H1, Sảnh B1, Cổng chính Tô Hiến Thành")
-                .build());
-
-        University dhTuNhien = universityRepository.save(University.builder()
-                .name("ĐH Khoa Học Tự Nhiên - ĐHQG")
-                .shortName("ĐH Tự Nhiên")
-                .emailDomain("hcmus.edu.vn")
-                .address("Linh Trung, TP. Thủ Đức")
-                .safeMeetupSpots("Sảnh nhà điều hành, Thư viện Tự Nhiên")
-                .build());
-
-        University dhCNTT = universityRepository.save(University.builder()
-                .name("ĐH Công Nghệ Thông Tin (UIT)")
-                .shortName("ĐH CNTT - UIT")
-                .emailDomain("uit.edu.vn")
-                .address("Khu phố 6, P. Linh Trung, TP. Thủ Đức")
-                .safeMeetupSpots("Sảnh tòa A, Căng tin UIT, Thư viện")
-                .build());
-
-        University dhKinhTeLuat = universityRepository.save(University.builder()
-                .name("ĐH Kinh Tế - Luật (UEL)")
-                .shortName("ĐH Kinh Tế - Luật")
-                .emailDomain("uel.edu.vn")
-                .address("Quốc lộ 1A, Khu phố 3, P. Linh Xuân, Thủ Đức")
-                .safeMeetupSpots("Sảnh chính UEL, Khu tự học sinh viên")
-                .build());
+        // 1. Khu vực mẫu: lấy từ bảng tỉnh / phường xã đã nạp sẵn (location_migration.sql).
+        // Bảng còn trống thì người dùng / tin đăng mẫu để trống khu vực (không tạo dữ liệu hành chính ở đây).
+        SampleLocation locA = sampleLocation("TP. Hồ Chí Minh", 0);
+        SampleLocation locB = sampleLocation("TP. Hồ Chí Minh", 1);
+        SampleLocation locC = sampleLocation("Hà Nội", 0);
 
         // 2. Tạo Danh mục sản phẩm
         Category catBooks = categoryRepository.save(Category.builder()
@@ -109,7 +75,7 @@ public class DataInitializer implements CommandLineRunner {
                 .name("Đồ dùng & Bàn")
                 .slug("do-dung-ban")
                 .icon("desk")
-                .description("Bàn học gấp gọn, ghế xoay, kệ sách, tủ nhựa KTX")
+                .description("Bàn học gấp gọn, ghế xoay, kệ sách, tủ nhựa")
                 .build());
 
         Category catFashion = categoryRepository.save(Category.builder()
@@ -123,7 +89,7 @@ public class DataInitializer implements CommandLineRunner {
                 .name("Xe đạp & Xe máy")
                 .slug("xe-dap-xe-may")
                 .icon("pedal_bike")
-                .description("Xe đạp đi học trong làng ĐH, mũ bảo hiểm, phụ kiện")
+                .description("Xe đạp, xe máy, mũ bảo hiểm, phụ kiện")
                 .build());
 
         Category catDecor = categoryRepository.save(Category.builder()
@@ -133,15 +99,14 @@ public class DataInitializer implements CommandLineRunner {
                 .description("Cây để bàn, thảm trải sàn, gương soi, giá đỡ sách")
                 .build());
 
-        // 3. Tạo Tài khoản Sinh viên & Admin
+        // 3. Tạo Tài khoản người dùng & Admin
         User admin = userRepository.save(User.builder()
                 .email("admin@chodocu.edu.vn")
                 .password(passwordEncoder.encode("admin123"))
                 .fullName("Ban Quản Trị Chợ Đồ Cũ")
-                .studentId("ADMIN01")
                 .phone("0901234567")
-                .university(ktxKhuB)
-                .dormArea("Trung tâm Quản lý KTX ĐHQG")
+                .province(locA.province())
+                .ward(locA.ward())
                 .avatarUrl("https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80")
                 .role(Role.ADMIN)
                 .active(true)
@@ -153,10 +118,9 @@ public class DataInitializer implements CommandLineRunner {
                 .email("minhthu@student.vnuhcm.edu.vn")
                 .password(passwordEncoder.encode("123456"))
                 .fullName("Nguyễn Minh Thư")
-                .studentId("21120501")
                 .phone("0912345678")
-                .university(ktxKhuB)
-                .dormArea("Tòa BA1 - KTX Khu B")
+                .province(locA.province())
+                .ward(locA.ward())
                 .avatarUrl("https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80")
                 .role(Role.STUDENT)
                 .active(true)
@@ -168,10 +132,9 @@ public class DataInitializer implements CommandLineRunner {
                 .email("hoangyen@hcmut.edu.vn")
                 .password(passwordEncoder.encode("123456"))
                 .fullName("Lê Hoàng Yến")
-                .studentId("2014512")
                 .phone("0987654321")
-                .university(dhBachKhoa)
-                .dormArea("Tòa BA1 - KTX Khu B")
+                .province(locB.province())
+                .ward(locB.ward())
                 .avatarUrl("https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200&auto=format&fit=crop&q=80")
                 .role(Role.STUDENT)
                 .active(true)
@@ -183,10 +146,9 @@ public class DataInitializer implements CommandLineRunner {
                 .email("hoangphuc@uit.edu.vn")
                 .password(passwordEncoder.encode("123456"))
                 .fullName("Trần Hoàng Phúc")
-                .studentId("21520399")
                 .phone("0938112233")
-                .university(dhCNTT)
-                .dormArea("Tòa C2 - KTX Khu B")
+                .province(locA.province())
+                .ward(locA.ward())
                 .avatarUrl("https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&auto=format&fit=crop&q=80")
                 .role(Role.STUDENT)
                 .active(true)
@@ -198,10 +160,9 @@ public class DataInitializer implements CommandLineRunner {
                 .email("ngocanh@hcmus.edu.vn")
                 .password(passwordEncoder.encode("123456"))
                 .fullName("Phạm Ngọc Ánh")
-                .studentId("22110088")
                 .phone("0977889900")
-                .university(dhTuNhien)
-                .dormArea("Tòa D5 - KTX Khu A")
+                .province(locC.province())
+                .ward(locC.ward())
                 .avatarUrl("https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=200&auto=format&fit=crop&q=80")
                 .role(Role.STUDENT)
                 .active(true)
@@ -209,23 +170,24 @@ public class DataInitializer implements CommandLineRunner {
                 .completedDeals(15)
                 .build());
 
-        // 4. Tạo Sản phẩm mẫu chuẩn sinh viên
+        // 4. Tạo Sản phẩm mẫu (khu vực của tin = khu vực của người bán)
         Product p1 = productRepository.save(Product.builder()
                 .title("Bộ Bàn Ghế Học Gấp Gọn Kèm Giá Đỡ Sách Thông Minh")
-                .description("Dùng được đúng 1 học kỳ ôn thi đại cương, giữ rất kỹ nên hầu như không trầy xước. Khung chân kim loại sơn tĩnh điện chịu lực tốt không rung lắc. Giá đỡ sách tích hợp đọc giáo trình dày cộp vẫn vô tư. Gấp gọn siêu nhanh chỉ 5cm nhét gầm giường KTX.")
+                .description("Dùng được đúng 1 học kỳ, giữ rất kỹ nên hầu như không trầy xước. Khung chân kim loại sơn tĩnh điện chịu lực tốt không rung lắc. Giá đỡ sách tích hợp đọc sách dày cộp vẫn vô tư. Gấp gọn siêu nhanh chỉ 5cm nhét gầm giường.")
                 .price(new BigDecimal("110000"))
                 .originalPrice(new BigDecimal("280000"))
                 .isFree(false)
                 .isUrgent(true)
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Mới 95% • Dọn phòng về quê")
-                .passReason("Dọn phòng KTX / Chuyển trọ")
-                .pickupSpot("Căng tin Tòa BA1 hoặc Sảnh Nhà Văn Hóa Sinh Viên")
+                .passReason("Dọn phòng / Chuyển trọ")
+                .pickupSpot("Quán cà phê đầu ngõ hoặc sảnh tòa nhà")
                 .status(ProductStatus.APPROVED)
                 .viewCount(142)
                 .favoriteCount(19)
                 .category(catFurniture)
-                .university(ktxKhuB)
+                .province(locB.province())
+                .ward(locB.ward())
                 .seller(hoangYen)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1518455027359-f3f8164ba6bd?w=800&auto=format&fit=crop&q=80",
@@ -235,20 +197,21 @@ public class DataInitializer implements CommandLineRunner {
 
         Product p2 = productRepository.save(Product.builder()
                 .title("Quạt đứng Senko lồng sắt 3 tốc độ chạy êm")
-                .description("Quạt Senko chính hãng mua đầu năm tại Điện Máy Xanh, lồng sắt chắc chắn, motor đồng chạy cực êm không kêu rè rè khi ngủ trưa ở KTX. Mình tốt nghiệp ra trường nên pass nhanh trong chiều nay.")
+                .description("Quạt Senko chính hãng mua đầu năm tại Điện Máy Xanh, lồng sắt chắc chắn, motor đồng chạy cực êm không kêu rè rè khi ngủ trưa. Mình chuyển nhà nên pass nhanh trong chiều nay.")
                 .price(new BigDecimal("120000"))
                 .originalPrice(new BigDecimal("290000"))
                 .isFree(false)
                 .isUrgent(true)
                 .itemCondition(ProductCondition.GOOD_85)
                 .conditionNote("Mới 90% • Pass gấp trong chiều")
-                .passReason("Ra trường / Tốt nghiệp")
-                .pickupSpot("Sảnh Tòa H1 - ĐH Bách Khoa")
+                .passReason("Chuyển nhà / Đổi chỗ ở")
+                .pickupSpot("Cổng khu dân cư")
                 .status(ProductStatus.APPROVED)
                 .viewCount(98)
                 .favoriteCount(14)
                 .category(catElectronics)
-                .university(dhBachKhoa)
+                .province(locB.province())
+                .ward(locB.ward())
                 .seller(hoangYen)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1618941716939-553df3c6c278?w=800&auto=format&fit=crop&q=80"
@@ -257,7 +220,7 @@ public class DataInitializer implements CommandLineRunner {
 
         Product p3 = productRepository.save(Product.builder()
                 .title("Combo Giáo trình Giải tích 1 & 2 + Đại số Tuyến tính (Tặng đề thi)")
-                .description("Trọn bộ giáo trình Giải tích 1, Giải tích 2 và Bài tập Đại số tuyến tính chuẩn ĐHQG. Sách bọc bìa kỹ, có highlight nhẹ các công thức trọng tâm hay ra thi giữa kỳ & cuối kỳ. Tặng kèm tập đề thi mẫu 3 năm gần nhất!")
+                .description("Trọn bộ giáo trình Giải tích 1, Giải tích 2 và Bài tập Đại số tuyến tính bản mới. Sách bọc bìa kỹ, có highlight nhẹ các công thức trọng tâm hay ra thi giữa kỳ & cuối kỳ. Tặng kèm tập đề thi mẫu 3 năm gần nhất!")
                 .price(new BigDecimal("35000"))
                 .originalPrice(new BigDecimal("95000"))
                 .isFree(false)
@@ -265,12 +228,13 @@ public class DataInitializer implements CommandLineRunner {
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Sách đẹp • Tặng kèm đề thi")
                 .passReason("Học xong môn / Qua môn")
-                .pickupSpot("Thư viện Trung tâm ĐH Tự Nhiên")
+                .pickupSpot("Nhà sách đầu đường")
                 .status(ProductStatus.APPROVED)
                 .viewCount(215)
                 .favoriteCount(32)
                 .category(catBooks)
-                .university(dhTuNhien)
+                .province(locC.province())
+                .ward(locC.ward())
                 .seller(ngocAnh)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=800&auto=format&fit=crop&q=80",
@@ -288,12 +252,13 @@ public class DataInitializer implements CommandLineRunner {
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Mới 98% • Đủ hộp & dây nguồn")
                 .passReason("Lên đời đồ mới")
-                .pickupSpot("Sảnh Tòa C2 - KTX Khu B")
+                .pickupSpot("Sảnh tòa nhà C")
                 .status(ProductStatus.APPROVED)
                 .viewCount(87)
                 .favoriteCount(11)
                 .category(catElectronics)
-                .university(ktxKhuB)
+                .province(locA.province())
+                .ward(locA.ward())
                 .seller(hoangPhuc)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1584269600464-37b1b58a9fe7?w=800&auto=format&fit=crop&q=80"
@@ -302,20 +267,21 @@ public class DataInitializer implements CommandLineRunner {
 
         Product p5 = productRepository.save(Product.builder()
                 .title("Đèn học chống cận Điện Quang LED 3 chế độ ánh sáng")
-                .description("Đèn bàn học cảm ứng 3 mức sáng Trắng - Vàng - Trung tính, cổ ngỗng uốn dẻo 360 độ, kẹp trực tiếp vào thành giường tầng KTX hoặc để bàn đều được. Bảo vệ mắt cực tốt khi code đêm.")
+                .description("Đèn bàn học cảm ứng 3 mức sáng Trắng - Vàng - Trung tính, cổ ngỗng uốn dẻo 360 độ, kẹp trực tiếp vào thành giường tầng hoặc để bàn đều được. Bảo vệ mắt cực tốt khi code đêm.")
                 .price(new BigDecimal("60000"))
                 .originalPrice(new BigDecimal("150000"))
                 .isFree(false)
                 .isUrgent(false)
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Like new • Ánh sáng dịu mắt")
-                .passReason("Dọn phòng KTX / Chuyển trọ")
-                .pickupSpot("Sảnh Tòa D5 - KTX Khu A")
+                .passReason("Dọn phòng / Chuyển trọ")
+                .pickupSpot("Sảnh tòa nhà D")
                 .status(ProductStatus.APPROVED)
                 .viewCount(64)
                 .favoriteCount(8)
                 .category(catElectronics)
-                .university(dhTuNhien)
+                .province(locC.province())
+                .ward(locC.ward())
                 .seller(ngocAnh)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=800&auto=format&fit=crop&q=80"
@@ -324,7 +290,7 @@ public class DataInitializer implements CommandLineRunner {
 
         Product p6 = productRepository.save(Product.builder()
                 .title("Giày Biti's Hunter X trắng size 40 mang đúng 2 lần")
-                .description("Mua đi học Quân sự nhưng hơi kích chân nên chỉ mới mang đúng 2 buổi lễ. Đế LiteFlex còn nguyên gai trắng tinh, đã giặt sạch thơm tho, full box Biti's.")
+                .description("Mua đi sự kiện nhưng hơi kích chân nên chỉ mới mang đúng 2 buổi. Đế LiteFlex còn nguyên gai trắng tinh, đã giặt sạch thơm tho, full box Biti's.")
                 .price(new BigDecimal("195000"))
                 .originalPrice(new BigDecimal("520000"))
                 .isFree(false)
@@ -332,12 +298,13 @@ public class DataInitializer implements CommandLineRunner {
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Mới 95% • Size 40")
                 .passReason("Ít dùng để phí")
-                .pickupSpot("Cổng chính ĐH CNTT (UIT)")
+                .pickupSpot("Cổng chính trung tâm thương mại")
                 .status(ProductStatus.APPROVED)
                 .viewCount(112)
                 .favoriteCount(16)
                 .category(catFashion)
-                .university(dhCNTT)
+                .province(locA.province())
+                .ward(locA.ward())
                 .seller(hoangPhuc)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=800&auto=format&fit=crop&q=80"
@@ -345,7 +312,7 @@ public class DataInitializer implements CommandLineRunner {
                 .build());
 
         Product p7 = productRepository.save(Product.builder()
-                .title("Kệ nhựa đầu giường 3 tầng có bánh xe đẩy KTX")
+                .title("Kệ nhựa đầu giường 3 tầng có bánh xe đẩy")
                 .description("Kệ nhựa PP dày dặn màu kem Hàn Quốc, 3 tầng đựng mỹ phẩm, sách vở, đồ ăn vặt cực gọn. Có 4 bánh xe xoay 360 độ dễ dàng kéo ra kéo vào vệ sinh.")
                 .price(new BigDecimal("75000"))
                 .originalPrice(new BigDecimal("165000"))
@@ -353,13 +320,14 @@ public class DataInitializer implements CommandLineRunner {
                 .isUrgent(false)
                 .itemCondition(ProductCondition.GOOD_85)
                 .conditionNote("Mới 90% • Nhựa dày chắc chắn")
-                .passReason("Dọn phòng KTX / Chuyển trọ")
-                .pickupSpot("Sảnh Tòa BA1 - KTX Khu B")
+                .passReason("Dọn phòng / Chuyển trọ")
+                .pickupSpot("Sảnh tòa nhà A")
                 .status(ProductStatus.APPROVED)
                 .viewCount(53)
                 .favoriteCount(7)
                 .category(catDecor)
-                .university(ktxKhuB)
+                .province(locA.province())
+                .ward(locA.ward())
                 .seller(minhThu)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1594620302200-9a762244a156?w=800&auto=format&fit=crop&q=80"
@@ -367,8 +335,8 @@ public class DataInitializer implements CommandLineRunner {
                 .build());
 
         Product p8 = productRepository.save(Product.builder()
-                .title("Xe đạp thể thao Martin 107 đi học trong Làng Đại Học")
-                .description("Xe đạp sườn nhôm nhẹ, thắng đĩa ăn, lốp mới thay. Đạp từ KTX Khu B qua trường Bách Khoa hay Tự Nhiên chỉ mất 7 phút, tiết kiệm tiền xe buýt. Tặng kèm khóa dây chống trộm.")
+                .title("Xe đạp thể thao Martin 107 đi lại trong khu dân cư")
+                .description("Xe đạp sườn nhôm nhẹ, thắng đĩa ăn, lốp mới thay. Đi quanh khu nhà hay ra chợ chỉ mất vài phút, tiết kiệm tiền xăng. Tặng kèm khóa dây chống trộm.")
                 .price(new BigDecimal("450000"))
                 .originalPrice(new BigDecimal("1200000"))
                 .isFree(false)
@@ -376,12 +344,13 @@ public class DataInitializer implements CommandLineRunner {
                 .itemCondition(ProductCondition.GOOD_85)
                 .conditionNote("Chạy êm • Tặng khóa số")
                 .passReason("Lên đời xe máy")
-                .pickupSpot("Nhà xe Tòa BA1 - KTX Khu B")
+                .pickupSpot("Nhà xe tòa nhà A")
                 .status(ProductStatus.APPROVED)
                 .viewCount(180)
                 .favoriteCount(27)
                 .category(catVehicle)
-                .university(ktxKhuB)
+                .province(locA.province())
+                .ward(locA.ward())
                 .seller(hoangPhuc)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1485965120184-e220f721d03e?w=800&auto=format&fit=crop&q=80"
@@ -391,7 +360,7 @@ public class DataInitializer implements CommandLineRunner {
         // Tạo 2 tin đăng ở trạng thái PENDING để Admin kiểm duyệt trên Web Admin
         productRepository.save(Product.builder()
                 .title("Máy tính bỏ túi Casio fx-580VN X chính hãng Bitex")
-                .description("Máy tính quốc dân cho sinh viên kỹ thuật giải hệ phương trình, ma trận, tích phân siêu nhanh. Nút bấm nhạy, màn hình LCD rõ nét, còn tem chống giả Bitex.")
+                .description("Máy tính quốc dân cho học sinh, kỹ sư giải hệ phương trình, ma trận, tích phân siêu nhanh. Nút bấm nhạy, màn hình LCD rõ nét, còn tem chống giả Bitex.")
                 .price(new BigDecimal("280000"))
                 .originalPrice(new BigDecimal("650000"))
                 .isFree(false)
@@ -399,12 +368,13 @@ public class DataInitializer implements CommandLineRunner {
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Mới 96% • Còn tem Bitex")
                 .passReason("Học xong môn / Qua môn")
-                .pickupSpot("Sảnh thư viện H1 - ĐH Bách Khoa")
+                .pickupSpot("Sảnh thư viện thành phố")
                 .status(ProductStatus.PENDING)
                 .viewCount(12)
                 .favoriteCount(2)
                 .category(catBooks)
-                .university(dhBachKhoa)
+                .province(locB.province())
+                .ward(locB.ward())
                 .seller(hoangYen)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1587145820266-a5951ee6f620?w=800&auto=format&fit=crop&q=80"
@@ -413,7 +383,7 @@ public class DataInitializer implements CommandLineRunner {
 
         productRepository.save(Product.builder()
                 .title("Bàn phím cơ không dây Keychron K6 Red Switch (Pass nhanh)")
-                .description("Bàn phím cơ nhỏ gọn 65% kết nối Bluetooth 3 thiết bị, gõ code cực sướng không gây ồn cho bạn cùng phòng KTX. Đủ cáp Type-C và keycap puller.")
+                .description("Bàn phím cơ nhỏ gọn 65% kết nối Bluetooth 3 thiết bị, gõ code cực sướng không gây ồn cho bạn cùng phòng. Đủ cáp Type-C và keycap puller.")
                 .price(new BigDecimal("550000"))
                 .originalPrice(new BigDecimal("1450000"))
                 .isFree(false)
@@ -421,12 +391,13 @@ public class DataInitializer implements CommandLineRunner {
                 .itemCondition(ProductCondition.LIKE_NEW_95)
                 .conditionNote("Mới 95% • Pin trâu 2 tuần")
                 .passReason("Lên đời đồ mới")
-                .pickupSpot("Sảnh Tòa A - ĐH CNTT (UIT)")
+                .pickupSpot("Sảnh tòa nhà A")
                 .status(ProductStatus.PENDING)
                 .viewCount(25)
                 .favoriteCount(5)
                 .category(catElectronics)
-                .university(dhCNTT)
+                .province(locA.province())
+                .ward(locA.ward())
                 .seller(hoangPhuc)
                 .imageUrls(List.of(
                         "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80"
@@ -445,9 +416,9 @@ public class DataInitializer implements CommandLineRunner {
                 .buyer(minhThu)
                 .seller(hoangYen)
                 .offeredPrice(new BigDecimal("110000"))
-                .meetupLocation("Sảnh Tầng 1 Tòa BA1 - KTX Khu B")
+                .meetupLocation("Sảnh tầng 1 tòa nhà A")
                 .meetupTime("17:00 Hôm nay")
-                .buyerNote("Chiều 17h mình xuống sảnh BA1 nhận bàn nhé Yến ơi!")
+                .buyerNote("Chiều 17h mình xuống sảnh nhận bàn nhé Yến ơi!")
                 .status(OrderStatus.PENDING)
                 .platformFeeRate(fee1.getFeeRate())
                 .platformFeeAmount(fee1.getPlatformFeeAmount())
@@ -466,7 +437,7 @@ public class DataInitializer implements CommandLineRunner {
                 .buyer(ngocAnh)
                 .seller(hoangYen)
                 .offeredPrice(new BigDecimal("120000"))
-                .meetupLocation("Sảnh Tòa H1 - ĐH Bách Khoa")
+                .meetupLocation("Cổng khu dân cư")
                 .meetupTime("Hôm qua")
                 .status(OrderStatus.COMPLETED)
                 .paymentStatus("COMPLETED")
@@ -498,7 +469,7 @@ public class DataInitializer implements CommandLineRunner {
                 .sender(minhThu)
                 .receiver(hoangYen)
                 .product(p1)
-                .content("Chào bạn Yến ơi, bàn này bạn còn pass không ạ? Chiều nay mình qua sảnh BA1 xem đồ được không?")
+                .content("Chào bạn Yến ơi, bàn này bạn còn pass không ạ? Chiều nay mình qua xem đồ được không?")
                 .messageType("TEXT")
                 .isRead(true)
                 .build());
@@ -507,7 +478,7 @@ public class DataInitializer implements CommandLineRunner {
                 .sender(hoangYen)
                 .receiver(minhThu)
                 .product(p1)
-                .content("Chào bạn! Bàn vẫn còn nha, gỗ còn rất chắc chắn không trầy mép đâu. Chiều tầm 17h mình tan tiết ở giảng đường về KTX, hẹn bạn ở sảnh tầng 1 tòa BA1 nha!")
+                .content("Chào bạn! Bàn vẫn còn nha, gỗ còn rất chắc chắn không trầy mép đâu. Chiều tầm 17h mình tan làm về, hẹn bạn ở sảnh tầng 1 tòa nhà A nha!")
                 .messageType("TEXT")
                 .isRead(true)
                 .build());
@@ -516,15 +487,39 @@ public class DataInitializer implements CommandLineRunner {
                 .sender(minhThu)
                 .receiver(hoangYen)
                 .product(p1)
-                .content("Phiếu Hẹn Giao Dịch An Toàn: Sảnh Tầng 1 Tòa BA1 lúc 17:00 Hôm nay")
+                .content("Phiếu Hẹn Giao Dịch: Sảnh tầng 1 tòa nhà A lúc 17:00 Hôm nay")
                 .messageType("MEETUP")
                 .offeredPrice(new BigDecimal("110000"))
-                .meetupLocation("Sảnh Tầng 1 Tòa BA1 - KTX Khu B")
+                .meetupLocation("Sảnh tầng 1 tòa nhà A")
                 .meetupTime("17:00 Hôm nay")
                 .isRead(false)
                 .build());
 
-        log.info("Hoàn tất khởi tạo dữ liệu mẫu Chợ Đồ Cũ Sinh Viên!");
+        log.info("Hoàn tất khởi tạo dữ liệu mẫu Chợ Đồ Cũ!");
+    }
+
+    /** Khu vực mẫu (có thể thiếu cả tỉnh lẫn phường / xã khi bảng chưa có dữ liệu). */
+    private record SampleLocation(Province province, Ward ward) {
+    }
+
+    /**
+     * Chọn khu vực mẫu từ dữ liệu đã nạp: tỉnh theo tên (không có thì lấy tỉnh đầu tiên),
+     * phường / xã thứ wardIndex của tỉnh đó (xếp theo id để kết quả ổn định). Bảng trống -> không có khu vực.
+     */
+    private SampleLocation sampleLocation(String provinceName, int wardIndex) {
+        List<Province> provinces = provinceRepository.findAllByOrderByNameAsc();
+        if (provinces.isEmpty()) {
+            return new SampleLocation(null, null);
+        }
+        Province province = provinces.stream()
+                .filter(p -> provinceName.equals(p.getName()))
+                .findFirst()
+                .orElse(provinces.get(0));
+        List<Ward> wards = wardRepository.findByProvinceId(province.getId()).stream()
+                .sorted(java.util.Comparator.comparing(Ward::getId))
+                .toList();
+        Ward ward = wards.isEmpty() ? null : wards.get(wardIndex % wards.size());
+        return new SampleLocation(province, ward);
     }
 
     /** Xóa avatar tự sinh (dicebear / pravatar) còn sót từ dữ liệu cũ -> app hiện chữ cái đầu tên. */

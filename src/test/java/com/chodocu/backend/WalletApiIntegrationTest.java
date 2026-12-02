@@ -57,7 +57,7 @@ class WalletApiIntegrationTest extends IntegrationTestBase {
     @Test
     void adminCreditsWalletThroughApiAndOthersCannot() throws Exception {
         String body = """
-                {"direction":"CREDIT","amount":50000,"reason":"Nạp hộ sinh viên chuyển khoản nhầm","requestId":"%s"}
+                {"direction":"CREDIT","amount":50000,"reason":"Nạp hộ khách chuyển khoản nhầm","requestId":"%s"}
                 """.formatted(UUID.randomUUID());
 
         mvc.perform(as(admin, post("/api/admin/wallets/{id}/adjust", student.getId()).content(body)))
@@ -358,7 +358,7 @@ class WalletApiIntegrationTest extends IntegrationTestBase {
                 .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
         return """
                 {"productId":%d,"offeredPrice":%s,"meetupLocation":"%s","meetupTime":"%s"%s}"""
-                .formatted(product.getId(), product.getPrice().toPlainString(), university().getMeetupSpots().get(0),
+                .formatted(product.getId(), product.getPrice().toPlainString(), MEETUP_PLACE,
                         meetupTime, paymentMethod == null ? "" : ",\"paymentMethod\":\"" + paymentMethod + "\"");
     }
 

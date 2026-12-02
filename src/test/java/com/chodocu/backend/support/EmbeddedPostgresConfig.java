@@ -19,10 +19,12 @@ import java.util.List;
 
 /**
  * Postgres nhúng cho test tích hợp: dựng schema bằng đúng các file SQL triển khai thật
- * (database_schema.sql -> wallet_migration.sql -> wallet_v2_migration.sql -> wallet_v3_direct_payment_migration.sql),
- * nên DB test có đúng cấu trúc cuối cùng của production (thanh toán trực tiếp, không ví escrow, không rút tiền),
+ * (database_schema.sql -> wallet_migration.sql -> wallet_v2_migration.sql -> wallet_v3_direct_payment_migration.sql
+ * -> location_migration.sql),
+ * nên DB test có đúng cấu trúc cuối cùng của production (thanh toán trực tiếp, không ví escrow, không rút tiền,
+ * khu vực Tỉnh / Thành phố -> Phường / Xã với danh mục 34 tỉnh, 3.321 phường / xã đã nạp sẵn),
  * đồng thời kiểm tra migration chạy lại được (idempotent) và entity khớp schema (ddl-auto=validate).
- * Tạo sẵn role anon/authenticated như Supabase để chạy cả nhánh REVOKE.
+ * Tạo sẵn role anon/authenticated như Supabase để chạy cả nhánh REVOKE / GRANT / policy RLS.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class EmbeddedPostgresConfig {
@@ -34,7 +36,10 @@ public class EmbeddedPostgresConfig {
             // chạy lại lần 2: migration phải idempotent
             "wallet_v2_migration.sql",
             "wallet_v3_direct_payment_migration.sql",
-            "wallet_v3_direct_payment_migration.sql"
+            "wallet_v3_direct_payment_migration.sql",
+            // khu vực Tỉnh / Thành phố -> Phường / Xã; chạy lại lần 2: migration phải idempotent
+            "location_migration.sql",
+            "location_migration.sql"
     );
 
     @Bean(destroyMethod = "close")

@@ -60,13 +60,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/register", "/api/auth/login").permitAll()
                         // Webhook dự phòng nạp tiền VietQR (tự kiểm tra X-Webhook-Secret trong WebhookController)
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/vietqr").permitAll()
-                        // Khách vãng lai vẫn xem được tin đăng, danh mục, trường
+                        // Khách vãng lai vẫn xem được tin đăng, danh mục, tỉnh / thành và phường / xã
                         // ("/my-posts" khớp mẫu "/{id}" nên phải khai báo cần đăng nhập trước)
                         .requestMatchers(HttpMethod.GET, "/api/products/my-posts").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/{id}").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/products", "/api/products/{id}").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/categories/**", "/api/universities/**").permitAll()
-                        .requestMatchers(HttpMethod.HEAD, "/api/categories/**", "/api/universities/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/categories/**", "/api/provinces/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/categories/**", "/api/provinces/**").permitAll()
                         // WebSocket: xác thực bằng token trong frame STOMP CONNECT (xem WebSocketAuthInterceptor)
                         .requestMatchers("/ws", "/ws/**", "/ws-raw", "/ws-raw/**").permitAll()
                         .requestMatchers("/uploads/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()

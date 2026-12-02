@@ -28,7 +28,8 @@ public class ProductController {
     public ResponseEntity<ApiResponse<PageResponse<ProductResponse>>> searchProducts(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long categoryId,
-            @RequestParam(required = false) Long universityId,
+            @RequestParam(required = false) Long provinceId,
+            @RequestParam(required = false) Long wardId,
             @RequestParam(required = false) ProductCondition condition,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
@@ -41,7 +42,7 @@ public class ProductController {
     ) {
         Long userId = currentUser != null ? currentUser.getId() : null;
         PageResponse<ProductResponse> result = productService.searchProducts(
-                keyword, categoryId, universityId, condition, minPrice, maxPrice, urgentOnly,
+                keyword, categoryId, provinceId, wardId, condition, minPrice, maxPrice, urgentOnly,
                 page, size, sortBy, sortDir, userId
         );
         return ResponseEntity.ok(ApiResponse.ok("Danh sách tin đăng", result));

@@ -30,9 +30,15 @@ public class ChatMessageRequest {
 
     private BigDecimal offeredPrice;
 
-    @Size(max = 255, message = "Điểm hẹn quá dài")
+    /** Địa điểm hẹn gặp (tin MEETUP): văn bản tự do, bắt buộc, 1-255 ký tự (kiểm tra ở MeetupRules.requireLocation). */
+    @Size(max = 255, message = "Địa điểm hẹn gặp tối đa 255 ký tự.")
     private String meetupLocation;
 
     @Size(max = 255, message = "Thời gian hẹn quá dài")
     private String meetupTime;
+
+    /** Bỏ khoảng trắng hai đầu ngay khi nhận để @Size kiểm tra đúng giá trị được lưu (như MeetupRules). */
+    public void setMeetupLocation(String meetupLocation) {
+        this.meetupLocation = meetupLocation == null ? null : meetupLocation.trim();
+    }
 }
